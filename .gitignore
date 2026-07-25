@@ -1,0 +1,14 @@
+node_modules/
+dist/
+out/
+design-sample/
+.DS_Store
+.ai_docs/
+*.log
+.env
+.env.*
+resources/ffmpeg/*
+!resources/ffmpeg/README.md
+sidecar/.venv/
+**/__pycache__/
+*.pyc

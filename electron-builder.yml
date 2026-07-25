@@ -1,0 +1,38 @@
+appId: com.sohighlight.app
+productName: SO Highlight
+copyright: Copyright © SO Highlight
+directories:
+  output: dist
+  buildResources: build
+files:
+  - package.json
+  - src/**/*
+  - scripts/**/*
+  - sidecar/so_highlight_sidecar/**/*
+  - sidecar/pyproject.toml
+  - "!sidecar/.venv/**"
+  - "!**/__pycache__/**"
+  - "!**/*.pyc"
+extraResources:
+  - from: resources/ffmpeg
+    to: ffmpeg
+    filter:
+      - "**/*"
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: ${productName}-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+mac:
+  target:
+    - target: dmg
+      arch:
+        - x64
+        - arm64
+  category: public.app-category.video

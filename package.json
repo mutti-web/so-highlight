@@ -1,0 +1,30 @@
+{
+  "name": "so-highlight",
+  "productName": "SO Highlight",
+  "version": "0.3.3",
+  "description": "配信録画からハイライト候補を生成するデスクトップアプリ",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "node scripts/start.cjs",
+    "test": "node scripts/run-tests.cjs",
+    "test:flow": "node scripts/verify-data-flow.cjs",
+    "test:py": "PYTHONPATH=sidecar SO_HIGHLIGHT_WHISPER_STUB=1 sidecar/.venv/bin/python -m pytest sidecar/tests -q",
+    "deps:python": "node scripts/install-python-deps.cjs",
+    "deps:ffmpeg": "node scripts/fetch-ffmpeg.cjs",
+    "build": "electron-builder --config electron-builder.yml",
+    "build:win": "electron-builder --config electron-builder.yml --win"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "private": true,
+  "type": "commonjs",
+  "build": {
+    "appId": "com.sohighlight.app",
+    "productName": "SO Highlight"
+  },
+  "devDependencies": {
+    "electron": "^41.7.1",
+    "electron-builder": "^26.15.3"
+  }
+}

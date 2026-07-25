@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8">
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; media-src 'self' so-media:; img-src 'self' data: so-media:"
+    >
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SO Highlight</title>
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <div id="setup-wizard" class="wizard" hidden>
+      <section class="wizard__panel" aria-labelledby="wizard-title">
+        <div class="wizard__top">
+          <p class="wizard__eyebrow">初期セットアップ</p>
+          <div id="wizard-dots" class="wizard__dots" aria-hidden="true"></div>
+        </div>
+        <h1 id="wizard-title">SO Highlight</h1>
+        <p id="wizard-step-label" class="wizard__step">ステップ 1 / 6</p>
+        <div id="wizard-body"></div>
+        <p id="wizard-message" class="notice" aria-live="polite"></p>
+        <div class="wizard__actions">
+          <button id="wizard-back" type="button" class="btn btn--ghost">戻る</button>
+          <button id="wizard-next" type="button" class="btn btn--primary">次へ</button>
+        </div>
+      </section>
+    </div>
+
+    <div id="app-shell" class="app-shell" hidden>
+      <aside class="sidebar" aria-label="メインナビゲーション">
+        <div class="sidebar__brand">
+          <span class="sidebar__mark" aria-hidden="true">
+            <svg class="icon icon--mark" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3.5 16.5h2.2l1.6-4.2 2.2 8.4 2.4-12.2 2 7.2 1.8-3.6H20.5"/>
+            </svg>
+          </span>
+          <div>
+            <strong>SO Highlight</strong>
+            <span class="sidebar__version">v0.3.3</span>
+          </div>
+        </div>
+        <button id="nav-new-job" type="button" class="btn btn--primary btn--block btn--icon">
+          <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>
+          <span class="btn__label">新規ジョブ</span>
+        </button>
+        <nav class="sidebar__nav">
+          <button type="button" class="nav-item is-active" data-view="home">
+            <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/></svg>
+            <span>ホーム</span>
+          </button>
+          <button type="button" class="nav-item" data-view="history">
+            <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 1.5"/></svg>
+            <span>履歴</span>
+          </button>
+          <div class="nav-group" data-nav-group="settings">
+            <button type="button" class="nav-item" data-view="settings">
+              <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.88 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span>設定</span>
+            </button>
+            <div id="settings-nav-sub" class="nav-sub" hidden>
+              <button type="button" class="nav-sub__item" data-settings-nav="analyze">解析</button>
+              <button type="button" class="nav-sub__item" data-settings-nav="whisper">Whisper</button>
+              <button type="button" class="nav-sub__item" data-settings-nav="export">書き出し</button>
+              <button type="button" class="nav-sub__item" data-settings-nav="ingest">取り込み</button>
+              <button type="button" class="nav-sub__item" data-settings-nav="app">アプリ</button>
+            </div>
+          </div>
+        </nav>
+        <div class="sidebar__status" id="sidebar-status">
+          <p class="sidebar__status-title">サイドカーの状態</p>
+          <ul>
+            <li><span class="dot" data-key="ffmpeg"></span>FFmpeg</li>
+            <li><span class="dot" data-key="whisper"></span>Whisper</li>
+            <li><span class="dot" data-key="sidecar"></span>Python <span id="sidebar-python-label">—</span></li>
+          </ul>
+          <div id="runtime-monitor" class="runtime-monitor" hidden>
+            <p class="runtime-monitor__title">処理モニタ</p>
+            <p class="runtime-monitor__row"><span>Whisper</span> <strong id="runtime-whisper">—</strong></p>
+            <p class="runtime-monitor__row"><span>Encode</span> <strong id="runtime-encode">—</strong></p>
+          </div>
+        </div>
+      </aside>
+
+      <div class="workspace">
+        <section id="view-home" class="view" data-view-panel="home">
+          <header class="view__header">
+            <div>
+              <h1>ジョブ一覧</h1>
+              <p id="watch-summary" class="watch-pill">監視: オフ</p>
+            </div>
+            <div class="view__header-actions command-bar">
+              <button id="add-files" type="button" class="btn btn--primary btn--icon">
+                <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3.5H8A1.5 1.5 0 0 0 6.5 5v14A1.5 1.5 0 0 0 8 20.5h8a1.5 1.5 0 0 0 1.5-1.5V9z"/><path d="M13 3.5V9h5.5M12 12.5v5M9.5 15h5"/></svg>
+                <span class="btn__label">ファイルを追加</span>
+              </button>
+              <div class="command-bar__secondary">
+                <label class="toggle">
+                  <input id="watch-enabled" type="checkbox">
+                  監視する
+                </label>
+                <button id="choose-watch-folder" type="button" class="btn btn--ghost btn--icon">
+                  <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5A1.5 1.5 0 0 1 5 7h4.2l1.6 1.8H19a1.5 1.5 0 0 1 1.5 1.5V17A1.5 1.5 0 0 1 19 18.5H5A1.5 1.5 0 0 1 3.5 17z"/></svg>
+                  <span class="btn__label">監視フォルダ</span>
+                </button>
+              </div>
+            </div>
+          </header>
+          <div id="job-filter-bar" class="filter-bar" role="tablist" aria-label="ジョブの絞り込み">
+            <button type="button" class="filter-chip is-active" data-job-filter="active">作業中</button>
+            <button type="button" class="filter-chip" data-job-filter="ready_for_review">確認待ち</button>
+            <button type="button" class="filter-chip" data-job-filter="completed">完了</button>
+            <button type="button" class="filter-chip" data-job-filter="failed">失敗</button>
+            <button type="button" class="filter-chip" data-job-filter="all">すべて</button>
+          </div>
+          <p id="action-message" class="action-message notice" aria-live="polite" hidden></p>
+          <div class="table-wrap">
+            <table class="job-table" aria-label="ジョブ一覧">
+              <thead>
+                <tr>
+                  <th>状態</th>
+                  <th>ファイル名</th>
+                  <th>進捗</th>
+                  <th>プロファイル</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="job-table-body">
+                <tr><td colspan="5" class="notice">ジョブはまだありません。</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="view-history" class="view" data-view-panel="history" hidden>
+          <header class="view__header">
+            <div>
+              <h1>履歴</h1>
+              <p class="view__subtitle">完了・失敗したジョブの記録です。成果物フォルダを開けます。</p>
+            </div>
+          </header>
+          <div class="table-wrap">
+            <table class="job-table" aria-label="履歴一覧">
+              <thead>
+                <tr>
+                  <th>状態</th>
+                  <th>ファイル名</th>
+                  <th>進捗</th>
+                  <th>プロファイル</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="history-table-body">
+                <tr><td colspan="5" class="notice">履歴はまだありません。</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="view-settings" class="view" data-view-panel="settings" hidden>
+          <header class="view__header">
+            <div>
+              <h1>設定</h1>
+              <p class="view__subtitle">解析・文字起こし・書き出しの既定値を管理します。</p>
+            </div>
+          </header>
+
+          <nav class="settings-tabs" role="tablist" aria-label="設定カテゴリ">
+            <button type="button" class="settings-tab is-active" role="tab" aria-selected="true" data-settings-tab="analyze" id="settings-tab-analyze" aria-controls="settings-panel-analyze">解析</button>
+            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="whisper" id="settings-tab-whisper" aria-controls="settings-panel-whisper">Whisper</button>
+            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="export" id="settings-tab-export" aria-controls="settings-panel-export">書き出し</button>
+            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="ingest" id="settings-tab-ingest" aria-controls="settings-panel-ingest">取り込み</button>
+            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="app" id="settings-tab-app" aria-controls="settings-panel-app">アプリ</button>
+          </nav>
+
+          <div class="settings-panels">
+            <div
+              id="settings-panel-analyze"
+              class="settings-panel is-active"
+              role="tabpanel"
+              data-settings-panel="analyze"
+              aria-labelledby="settings-tab-analyze"
+            >
+              <article class="card card--muted">
+                <h2>プロファイル</h2>
+                <p class="notice">取り込みは「取り込み既定」を使います。トラックや解析パラメータはこのプロファイルに保存されます。</p>
+                <div class="profile-manager">
+                  <ul id="profile-list" class="profile-list" aria-label="プロファイル一覧"></ul>
+                  <label class="settings-field">
+                    <span>編集中</span>
+                    <select id="profile-select" aria-label="編集するプロファイル"></select>
+                  </label>
+                  <label class="settings-field">
+                    <span>取り込み既定</span>
+                    <select id="profile-default-select" aria-label="取り込み既定プロファイル"></select>
+                  </label>
+                  <div class="actions profile-manager__actions">
+                    <button id="profile-duplicate" type="button" class="btn btn--ghost">複製</button>
+                    <button id="profile-create" type="button" class="btn btn--secondary">新規</button>
+                    <button id="profile-delete" type="button" class="btn btn--ghost">削除</button>
+                  </div>
+                </div>
+              </article>
+              <article class="card">
+                <h2>解析トラック</h2>
+                <p class="notice">保存後の新規解析／再解析から反映されます。表示色は保存直後から確認画面に反映されます。</p>
+                <div id="profile-tracks" class="profile-tracks"></div>
+              </article>
+              <article class="card">
+                <h2>解析パラメータ</h2>
+                <div id="profile-params" class="settings-grid"></div>
+              </article>
+            </div>
+
+            <div
+              id="settings-panel-whisper"
+              class="settings-panel"
+              role="tabpanel"
+              data-settings-panel="whisper"
+              aria-labelledby="settings-tab-whisper"
+              hidden
+            >
+              <article class="card">
+                <h2>Whisper</h2>
+                <div id="whisper-settings" class="settings-grid"></div>
+                <button id="reopen-setup" type="button" class="btn btn--ghost">初期セットアップを再実行</button>
+              </article>
+            </div>
+
+            <div
+              id="settings-panel-export"
+              class="settings-panel"
+              role="tabpanel"
+              data-settings-panel="export"
+              aria-labelledby="settings-tab-export"
+              hidden
+            >
+              <article class="card">
+                <h2>書き出し</h2>
+                <div id="export-settings" class="settings-grid"></div>
+                <div class="actions">
+                  <button id="choose-output-folder-settings" type="button" class="btn btn--ghost">出力フォルダを選択</button>
+                </div>
+              </article>
+              <article class="card">
+                <h2>ハイライト説明</h2>
+                <p class="notice">候補タイトルに使う説明文の形式です。ジョブ一覧を開き直すと反映されます（再解析不要）。</p>
+                <div id="highlight-description-settings" class="settings-grid"></div>
+              </article>
+            </div>
+
+            <div
+              id="settings-panel-ingest"
+              class="settings-panel"
+              role="tabpanel"
+              data-settings-panel="ingest"
+              aria-labelledby="settings-tab-ingest"
+              hidden
+            >
+              <article class="card">
+                <h2>取り込み</h2>
+                <div id="ingest-settings" class="settings-grid"></div>
+              </article>
+            </div>
+
+            <div
+              id="settings-panel-app"
+              class="settings-panel"
+              role="tabpanel"
+              data-settings-panel="app"
+              aria-labelledby="settings-tab-app"
+              hidden
+            >
+              <article class="card">
+                <h2>表示・診断</h2>
+                <div id="ui-settings" class="settings-grid"></div>
+              </article>
+            </div>
+          </div>
+
+          <footer class="settings-footer">
+            <p id="profile-message" class="notice" aria-live="polite"></p>
+            <p id="export-message" class="notice" aria-live="polite"></p>
+            <p id="ingest-message" class="notice" aria-live="polite"></p>
+            <div class="actions">
+              <button id="reset-profile-settings" type="button" class="btn btn--ghost">解析を初期値に戻す</button>
+              <button id="save-all-settings" type="button" class="btn btn--primary">設定を保存</button>
+            </div>
+          </footer>
+        </section>
+
+        <section id="view-review" class="view" data-view-panel="review" hidden>
+          <header class="view__header">
+            <div>
+              <button id="review-back" type="button" class="btn btn--ghost">← ジョブ一覧へ</button>
+              <h1 id="review-title">確認</h1>
+              <p id="review-subtitle" class="view__subtitle"></p>
+            </div>
+            <div class="view__header-actions">
+              <button id="review-reanalyze" type="button" class="btn btn--ghost btn--icon">
+                <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v5h-5"/></svg>
+                <span class="btn__label">再解析</span>
+              </button>
+            </div>
+          </header>
+
+          <div class="review-layout">
+            <aside class="review-candidates">
+              <div class="review-candidates__head">
+                <strong id="review-candidate-count">候補 (0)</strong>
+                <div class="filter-chip-bar review-candidate-filters" role="group" aria-label="候補フィルタ">
+                  <button type="button" class="filter-chip is-active" data-candidate-filter="all">すべて</button>
+                  <button type="button" class="filter-chip" data-candidate-filter="selected">採用のみ</button>
+                  <button type="button" class="filter-chip" data-candidate-filter="unselected">未採用</button>
+                </div>
+              </div>
+              <div id="review-add-panel" class="review-add-panel">
+                <button id="review-add-candidate" type="button" class="btn btn--ghost btn--block btn--icon">
+                  <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>
+                  <span class="btn__label">区間を追加</span>
+                </button>
+                <div id="review-add-fields" class="review-add-fields" hidden>
+                  <label>開始
+                    <input id="review-add-start" type="number" step="0.1" min="0" value="0">
+                  </label>
+                  <label>終了
+                    <input id="review-add-end" type="number" step="0.1" min="0" value="10">
+                  </label>
+                  <button id="review-add-confirm" type="button" class="btn btn--secondary btn--block">追加する</button>
+                </div>
+              </div>
+              <ul id="review-candidate-list" class="review-candidate-list"></ul>
+            </aside>
+
+            <div class="review-main">
+              <div class="review-player-card">
+                <div id="review-video-frame" class="review-video-frame" data-aspect="source">
+                  <video id="review-video" playsinline></video>
+                  <p id="review-video-fallback" class="notice review-video-fallback" hidden></p>
+                </div>
+                <p id="review-audio-note" class="notice review-audio-note" hidden></p>
+                <div class="review-toolbar" role="toolbar" aria-label="プレビュー操作">
+                  <button id="review-play" type="button" class="btn btn--tool btn--icon" data-playing="0">
+                    <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7.2v9.6L17.2 12z"/></svg>
+                    <span class="btn__label">再生</span>
+                  </button>
+                  <button id="review-crop" type="button" class="btn btn--tool btn--icon">
+                    <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5V7H3.5M17 20.5V17h3.5M7 7h10v10H7z"/></svg>
+                    <span class="btn__label">比率</span>
+                  </button>
+                  <button id="review-edit" type="button" class="btn btn--tool btn--icon">
+                    <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 5.5 18.5 10.5M5 19l1.2-4.8L15.8 4.6a1.5 1.5 0 0 1 2.1 0l1.5 1.5a1.5 1.5 0 0 1 0 2.1L9.8 17.8z"/></svg>
+                    <span class="btn__label">編集</span>
+                  </button>
+                  <button id="review-unselect" type="button" class="btn btn--tool btn--icon danger">
+                    <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m7.2 7.2 9.6 9.6"/></svg>
+                    <span class="btn__label">除外</span>
+                  </button>
+                  <label class="review-volume">
+                    音量
+                    <input id="review-volume" type="range" min="0" max="1" step="0.05" value="1">
+                  </label>
+                </div>
+                <div id="review-edit-panel" class="review-edit-panel" hidden>
+                  <label>開始
+                    <input id="review-edit-start" type="number" step="0.1" min="0">
+                  </label>
+                  <label>終了
+                    <input id="review-edit-end" type="number" step="0.1" min="0">
+                  </label>
+                </div>
+                <div class="review-timeline-wrap">
+                  <div class="review-timeline-label">
+                    <span>ソース · ドラッグで追加</span>
+                    <span id="review-duration-label">—</span>
+                  </div>
+                  <div id="review-timeline" class="review-timeline" role="slider" tabindex="0" aria-label="再生位置。ドラッグで新規区間を追加">
+                    <div id="review-timeline-markers" class="review-timeline-markers"></div>
+                    <div id="review-timeline-draft" class="review-timeline-draft" hidden></div>
+                    <div id="review-timeline-active" class="review-timeline-active">
+                      <button type="button" class="review-timeline-handle" data-edge="start" aria-label="開始を調整"></button>
+                      <button type="button" class="review-timeline-handle" data-edge="end" aria-label="終了を調整"></button>
+                    </div>
+                    <div id="review-timeline-playhead" class="review-timeline-playhead"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="review-transcript-card">
+                <h2>文字起こし</h2>
+                <div id="review-transcript" class="review-transcript"></div>
+              </div>
+
+              <footer class="review-footer">
+                <p id="review-summary" class="notice">採用 0 件</p>
+                <div class="review-footer__actions">
+                  <button id="review-save-draft" type="button" class="btn btn--ghost">下書きを保存</button>
+                  <button id="review-export" type="button" class="btn btn--primary">採用分を書き出し →</button>
+                </div>
+              </footer>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <script src="./icons.js"></script>
+    <script src="./renderer.js"></script>
+  </body>
+</html>
