@@ -9,6 +9,7 @@
     "test": "node scripts/run-tests.cjs",
     "test:flow": "node scripts/verify-data-flow.cjs",
     "test:py": "PYTHONPATH=sidecar SO_HIGHLIGHT_WHISPER_STUB=1 sidecar/.venv/bin/python -m pytest sidecar/tests -q",
+    "pack:bundle": "node scripts/pack-bundle.cjs",
     "deps:python": "node scripts/install-python-deps.cjs",
     "deps:ffmpeg": "node scripts/fetch-ffmpeg.cjs",
     "build": "electron-builder --config electron-builder.yml",
