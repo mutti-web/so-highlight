@@ -91,32 +91,61 @@ function run(command, args, options = {}) {
   }
 }
 
-function extractZipMembers(zipPath, picks, outDir) {
-  const listing = spawnSync('unzip', ['-Z1', zipPath], { encoding: 'utf8' });
-  if (listing.status !== 0) {
-    throw new Error(`unzip -Z1 failed: ${listing.stderr || listing.stdout}`);
+/** zip を destDir に展開（Windows は PowerShell、他は unzip） */
+function extractArchive(zipPath, destDir) {
+  fs.mkdirSync(destDir, { recursive: true });
+  if (process.platform === 'win32') {
+    // Info-ZIP の unzip は Windows に無いことが多い
+    const ps = [
+      '$ErrorActionPreference = "Stop"',
+      `Expand-Archive -LiteralPath ${JSON.stringify(zipPath)} -DestinationPath ${JSON.stringify(destDir)} -Force`,
+    ].join('; ');
+    run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps]);
+    return;
   }
-  const names = String(listing.stdout || '')
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  for (const pick of picks) {
-    const entry = names.find((name) => pick.match.test(name.replace(/\\/g, '/')));
-    if (!entry) {
-      throw new Error(`zip 内に見つかりません: ${pick.match}`);
+  const result = spawnSync('unzip', ['-o', zipPath, '-d', destDir], { encoding: 'utf8' });
+  if (result.error) {
+    throw new Error(`unzip が使えません: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    throw new Error(`unzip failed: ${result.stderr || result.stdout || `code ${result.status}`}`);
+  }
+}
+
+function walkFiles(dir, acc = []) {
+  for (const name of fs.readdirSync(dir)) {
+    const full = path.join(dir, name);
+    const stat = fs.statSync(full);
+    if (stat.isDirectory()) {
+      walkFiles(full, acc);
+    } else {
+      acc.push(full);
     }
-    const dest = path.join(outDir, pick.dest);
-    run('unzip', ['-o', '-j', zipPath, entry, '-d', outDir]);
-    const extractedName = path.basename(entry);
-    const extractedPath = path.join(outDir, extractedName);
-    if (extractedPath !== dest && fs.existsSync(extractedPath)) {
-      fs.renameSync(extractedPath, dest);
+  }
+  return acc;
+}
+
+function extractZipMembers(zipPath, picks, outDir) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'so-ffmpeg-extract-'));
+  try {
+    extractArchive(zipPath, tmp);
+    const files = walkFiles(tmp);
+    for (const pick of picks) {
+      const found = files.find((full) => pick.match.test(full.replace(/\\/g, '/')));
+      if (!found) {
+        throw new Error(`zip 内に見つかりません: ${pick.match}`);
+      }
+      const dest = path.join(outDir, pick.dest);
+      fs.copyFileSync(found, dest);
+      try {
+        fs.chmodSync(dest, 0o755);
+      } catch {
+        // Windows では chmod が効かないことがある
+      }
+      console.log(`ok: ${pick.dest} (${(fs.statSync(dest).size / (1024 * 1024)).toFixed(1)} MB)`);
     }
-    if (!fs.existsSync(dest)) {
-      throw new Error(`展開後に見つかりません: ${dest}`);
-    }
-    fs.chmodSync(dest, 0o755);
-    console.log(`ok: ${pick.dest} (${(fs.statSync(dest).size / (1024 * 1024)).toFixed(1)} MB)`);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
@@ -135,10 +164,13 @@ async function fetchDarwinOne(url, destName, tmpDir) {
   console.log(`Downloading ${destName}…`);
   console.log(url);
   await download(url, zipPath);
-  run('unzip', ['-o', '-j', zipPath, '-d', tmpDir]);
-  const candidate = fs.readdirSync(tmpDir)
-    .map((name) => path.join(tmpDir, name))
-    .find((full) => path.basename(full) === destName || path.basename(full).startsWith(destName));
+  const extractDir = path.join(tmpDir, `${destName}-out`);
+  extractArchive(zipPath, extractDir);
+  const candidate = walkFiles(extractDir)
+    .find((full) => {
+      const base = path.basename(full);
+      return base === destName || base.startsWith(destName);
+    });
   if (!candidate || !fs.existsSync(candidate)) {
     throw new Error(`${destName} の展開に失敗しました`);
   }
