@@ -375,7 +375,9 @@ def _analyze_job_impl(
         )
 
     _report(on_progress, phase="scoring", current=1, total=1, pct=96)
-    scored = score_candidates(enriched, settings, track_metrics=track_metrics)
+    scored = score_candidates(
+        enriched, settings, track_metrics=track_metrics, track_wavs=track_wavs
+    )
     _log(
         on_log,
         "info",

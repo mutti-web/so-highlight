@@ -28,10 +28,11 @@ function createDefaultProfile() {
     candidate_display_limit: 20,
     auto_select_top_n: 10,
     transcript_short_penalty_chars: 8,
-    score_volume_weight: 0.35,
-    score_transcript_weight: 0.15,
-    score_lexicon_weight: 0.35,
+    score_volume_weight: 0.30,
+    score_transcript_weight: 0.10,
+    score_lexicon_weight: 0.30,
     score_gap_weight: 0.15,
+    score_dsp_weight: 0.15,
     score_gap_lookback_sec: 1.5,
     reaction_words: defaultReactionWords(),
     crosstalk_filter_enabled: true,
@@ -220,6 +221,7 @@ function readProfile(profilesDir, profileId = 'default') {
     score_transcript_weight: stored.score_transcript_weight ?? defaults.score_transcript_weight,
     score_lexicon_weight: stored.score_lexicon_weight ?? defaults.score_lexicon_weight,
     score_gap_weight: stored.score_gap_weight ?? defaults.score_gap_weight,
+    score_dsp_weight: stored.score_dsp_weight ?? defaults.score_dsp_weight,
     auto_select_top_n: stored.auto_select_top_n ?? defaults.auto_select_top_n,
     score_gap_lookback_sec: stored.score_gap_lookback_sec ?? defaults.score_gap_lookback_sec,
   };
@@ -358,20 +360,29 @@ function validateAndNormalizeProfilePatch(current, patch = {}) {
 
   let volumeWeight = patch.score_volume_weight != null
     ? requireNumber(patch.score_volume_weight, '音量スコア重み')
-    : Number(next.score_volume_weight ?? 0.35);
+    : Number(next.score_volume_weight ?? 0.30);
   let transcriptWeight = patch.score_transcript_weight != null
     ? requireNumber(patch.score_transcript_weight, 'テキストスコア重み')
-    : Number(next.score_transcript_weight ?? 0.15);
+    : Number(next.score_transcript_weight ?? 0.10);
   let lexiconWeight = patch.score_lexicon_weight != null
     ? requireNumber(patch.score_lexicon_weight, '辞書スコア重み')
-    : Number(next.score_lexicon_weight ?? 0.35);
+    : Number(next.score_lexicon_weight ?? 0.30);
   let gapWeight = patch.score_gap_weight != null
     ? requireNumber(patch.score_gap_weight, '緩急スコア重み')
     : Number(next.score_gap_weight ?? 0.15);
-  if (volumeWeight < 0 || transcriptWeight < 0 || lexiconWeight < 0 || gapWeight < 0) {
+  let dspWeight = patch.score_dsp_weight != null
+    ? requireNumber(patch.score_dsp_weight, 'DSPスコア重み')
+    : Number(next.score_dsp_weight ?? 0.15);
+  if (
+    volumeWeight < 0
+    || transcriptWeight < 0
+    || lexiconWeight < 0
+    || gapWeight < 0
+    || dspWeight < 0
+  ) {
     throw new Error('スコア重みは0以上にしてください');
   }
-  const weightSum = volumeWeight + transcriptWeight + lexiconWeight + gapWeight;
+  const weightSum = volumeWeight + transcriptWeight + lexiconWeight + gapWeight + dspWeight;
   if (weightSum <= 0) {
     throw new Error('スコア重みの合計が0です');
   }
@@ -380,6 +391,7 @@ function validateAndNormalizeProfilePatch(current, patch = {}) {
   next.score_transcript_weight = transcriptWeight / weightSum;
   next.score_lexicon_weight = lexiconWeight / weightSum;
   next.score_gap_weight = gapWeight / weightSum;
+  next.score_dsp_weight = dspWeight / weightSum;
 
   if (Number(next.candidate_min_sec) > Number(next.candidate_max_sec)) {
     throw new Error('候補最小尺は最大尺以下にしてください');
@@ -523,8 +535,9 @@ function buildSettingsSnapshot(profile, exportConfig, whisperConfig) {
     transcript_short_penalty_chars: profile.transcript_short_penalty_chars,
     score_volume_weight: profile.score_volume_weight,
     score_transcript_weight: profile.score_transcript_weight,
-    score_lexicon_weight: profile.score_lexicon_weight ?? 0.35,
+    score_lexicon_weight: profile.score_lexicon_weight ?? 0.30,
     score_gap_weight: profile.score_gap_weight ?? 0.15,
+    score_dsp_weight: profile.score_dsp_weight ?? 0.15,
     score_gap_lookback_sec: profile.score_gap_lookback_sec ?? 1.5,
     reaction_words: normalizeReactionWords(profile.reaction_words),
     crosstalk_filter_enabled: profile.crosstalk_filter_enabled !== false,

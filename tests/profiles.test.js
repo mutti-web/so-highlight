@@ -54,8 +54,9 @@ test('builds settings snapshot from profile and app config', () => {
   assert.equal(snapshot.crosstalk_filter_enabled, true);
   assert.equal(snapshot.export.audio_export_mode, 'copy_all');
   assert.equal(snapshot.auto_select_top_n, 10);
-  assert.equal(snapshot.score_lexicon_weight, 0.35);
+  assert.equal(snapshot.score_lexicon_weight, 0.30);
   assert.equal(snapshot.score_gap_weight, 0.15);
+  assert.equal(snapshot.score_dsp_weight, 0.15);
   assert.equal(snapshot.score_gap_lookback_sec, 1.5);
   assert.ok(Array.isArray(snapshot.reaction_words));
   assert.ok(snapshot.reaction_words.length > 0);
@@ -114,6 +115,7 @@ test('updateProfile validates thresholds and normalizes score weights', (t) => {
     score_transcript_weight: 2,
     score_lexicon_weight: 0,
     score_gap_weight: 0,
+    score_dsp_weight: 0,
   });
   assert.equal(updated.volume_threshold_dbfs, -18);
   assert.equal(updated.candidate_min_sec, 10);
@@ -121,21 +123,24 @@ test('updateProfile validates thresholds and normalizes score weights', (t) => {
   assert.equal(updated.score_transcript_weight, 0.5);
   assert.equal(updated.score_lexicon_weight, 0);
   assert.equal(updated.score_gap_weight, 0);
+  assert.equal(updated.score_dsp_weight, 0);
 
-  const four = updateProfile(root, {
-    score_volume_weight: 35,
-    score_transcript_weight: 15,
-    score_lexicon_weight: 35,
+  const five = updateProfile(root, {
+    score_volume_weight: 30,
+    score_transcript_weight: 10,
+    score_lexicon_weight: 30,
     score_gap_weight: 15,
+    score_dsp_weight: 15,
     auto_select_top_n: 10,
     reaction_words: 'やば\t2\n# comment\n草\t1.5',
   });
-  assert.equal(four.score_volume_weight, 0.35);
-  assert.equal(four.score_transcript_weight, 0.15);
-  assert.equal(four.score_lexicon_weight, 0.35);
-  assert.equal(four.score_gap_weight, 0.15);
-  assert.equal(four.auto_select_top_n, 10);
-  assert.deepEqual(four.reaction_words, [
+  assert.equal(five.score_volume_weight, 0.3);
+  assert.equal(five.score_transcript_weight, 0.1);
+  assert.equal(five.score_lexicon_weight, 0.3);
+  assert.equal(five.score_gap_weight, 0.15);
+  assert.equal(five.score_dsp_weight, 0.15);
+  assert.equal(five.auto_select_top_n, 10);
+  assert.deepEqual(five.reaction_words, [
     { pattern: 'やば', weight: 2 },
     { pattern: '草', weight: 1.5 },
   ]);
@@ -144,6 +149,7 @@ test('updateProfile validates thresholds and normalizes score weights', (t) => {
   assert.equal(reset.volume_threshold_dbfs, -20);
   assert.deepEqual(reset.analysis_audio_tracks, [2, 3]);
   assert.equal(reset.auto_select_top_n, 10);
+  assert.equal(reset.score_dsp_weight, 0.15);
   assert.ok(reset.reaction_words.length > 0);
 });
 

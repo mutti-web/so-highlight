@@ -50,10 +50,11 @@ def test_auto_select_top_n_only():
             }
         )
     settings = {
-        "score_volume_weight": 0.35,
-        "score_transcript_weight": 0.15,
-        "score_lexicon_weight": 0.35,
+        "score_volume_weight": 0.30,
+        "score_transcript_weight": 0.10,
+        "score_lexicon_weight": 0.30,
         "score_gap_weight": 0.15,
+        "score_dsp_weight": 0.15,
         "candidate_display_limit": 20,
         "auto_select_top_n": 10,
         "reaction_words": [{"pattern": r"やば", "weight": 2.0}],

@@ -9,6 +9,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from .lexicon import lexicon_score, normalize_reaction_words
+from .dsp import dsp_score_for_candidate
 
 
 def pcm16_to_dbfs(samples: Sequence[int]) -> float:
@@ -357,19 +358,30 @@ def score_candidates(
     candidates: Sequence[Mapping[str, Any]],
     settings: Mapping[str, Any],
     track_metrics: Mapping[int, Sequence[Mapping[str, float]]] | None = None,
+    track_wavs: Mapping[int, str] | None = None,
 ) -> list[dict[str, Any]]:
-    volume_weight = float(settings.get("score_volume_weight", 0.35))
-    transcript_weight = float(settings.get("score_transcript_weight", 0.15))
-    lexicon_weight = float(settings.get("score_lexicon_weight", 0.35))
+    volume_weight = float(settings.get("score_volume_weight", 0.30))
+    transcript_weight = float(settings.get("score_transcript_weight", 0.10))
+    lexicon_weight = float(settings.get("score_lexicon_weight", 0.30))
     gap_weight = float(settings.get("score_gap_weight", 0.15))
-    weight_sum = volume_weight + transcript_weight + lexicon_weight + gap_weight
+    dsp_weight = float(settings.get("score_dsp_weight", 0.15))
+    weight_sum = (
+        volume_weight + transcript_weight + lexicon_weight + gap_weight + dsp_weight
+    )
     if weight_sum <= 0:
-        volume_weight, transcript_weight, lexicon_weight, gap_weight = 0.35, 0.15, 0.35, 0.15
+        volume_weight, transcript_weight, lexicon_weight, gap_weight, dsp_weight = (
+            0.30,
+            0.10,
+            0.30,
+            0.15,
+            0.15,
+        )
         weight_sum = 1.0
     volume_weight /= weight_sum
     transcript_weight /= weight_sum
     lexicon_weight /= weight_sum
     gap_weight /= weight_sum
+    dsp_weight /= weight_sum
 
     short_penalty = int(settings.get("transcript_short_penalty_chars", 8))
     display_limit = int(settings.get("candidate_display_limit", 20))
@@ -395,11 +407,13 @@ def score_candidates(
 
         lex = lexicon_score(joined, reaction_words)
         gap = gap_effect_score(candidate, track_metrics, settings)
+        dsp = dsp_score_for_candidate(candidate, track_wavs)
         score = (
             volume_weight * volume_score
             + transcript_weight * transcript_score
             + lexicon_weight * lex
             + gap_weight * gap
+            + dsp_weight * dsp
         )
         next_candidate = dict(candidate)
         next_candidate["score"] = round(score, 4)
@@ -408,6 +422,7 @@ def score_candidates(
             "transcript": round(transcript_score, 4),
             "lexicon": round(lex, 4),
             "gap": round(gap, 4),
+            "dsp": round(dsp, 4),
         }
         scored.append(next_candidate)
 
