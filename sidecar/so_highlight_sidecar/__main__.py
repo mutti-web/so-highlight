@@ -4,8 +4,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from . import __version__
-from .pipeline import analyze_job
+from .pipeline import analyze_job, transcribe_full_job
 from .whisper_runner import ensure_windows_cuda_dll_dirs
+
 
 # Electron 経由の Python は User PATH 更新を拾えないことがあるため、起動時に DLL 探索パスを足す
 ensure_windows_cuda_dll_dirs()
@@ -22,7 +23,7 @@ def handle_message(message: Mapping[str, Any]) -> dict[str, Any]:
             "version": __version__,
         }
 
-    if command == "analyze":
+    if command in {"analyze", "transcribe_full"}:
         try:
             def on_progress(progress: Mapping[str, Any]) -> None:
                 write_response(
@@ -44,7 +45,8 @@ def handle_message(message: Mapping[str, Any]) -> dict[str, Any]:
                     }
                 )
 
-            result = analyze_job(message, on_progress=on_progress, on_log=on_log)
+            runner = analyze_job if command == "analyze" else transcribe_full_job
+            result = runner(message, on_progress=on_progress, on_log=on_log)
             return {
                 "id": request_id,
                 "ok": True,
@@ -55,7 +57,7 @@ def handle_message(message: Mapping[str, Any]) -> dict[str, Any]:
                 "id": request_id,
                 "ok": False,
                 "error": {
-                    "code": "analyze_failed",
+                    "code": "analyze_failed" if command == "analyze" else "transcribe_full_failed",
                     "message": str(error),
                 },
             }

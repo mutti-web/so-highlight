@@ -324,6 +324,7 @@ class WhisperBackend(Protocol):
         vad_filter: bool = True,
         vad_threshold: float = 0.5,
         initial_prompt: str | None = None,
+        on_segment: Callable[[float], None] | None = None,
     ) -> list[dict[str, Any]]:
         ...
 
@@ -342,15 +343,19 @@ class StubWhisper:
         vad_filter: bool = True,
         vad_threshold: float = 0.5,
         initial_prompt: str | None = None,
+        on_segment: Callable[[float], None] | None = None,
     ) -> list[dict[str, Any]]:
         del language, wav_path, vad_filter, vad_threshold, initial_prompt
-        return [
+        results = [
             {
                 "start_sec": 0.0,
                 "end_sec": 1.0,
                 "text": f"[stub] {self.reason}",
             }
         ]
+        if on_segment is not None:
+            on_segment(1.0)
+        return results
 
 
 class FasterWhisperBackend:
@@ -392,6 +397,7 @@ class FasterWhisperBackend:
         vad_filter: bool = True,
         vad_threshold: float = 0.5,
         initial_prompt: str | None = None,
+        on_segment: Callable[[float], None] | None = None,
     ) -> list[dict[str, Any]]:
         options = build_transcribe_kwargs(
             language,
@@ -401,17 +407,24 @@ class FasterWhisperBackend:
         )
         segments, _info = self._model.transcribe(wav_path, **options)
         results: list[dict[str, Any]] = []
+        last_emit = 0.0
         for segment in segments:
+            end_sec = float(segment.end)
+            if on_segment is not None and (end_sec - last_emit) >= 2.0:
+                on_segment(end_sec)
+                last_emit = end_sec
             text = (segment.text or "").strip()
             if not text:
                 continue
             results.append(
                 {
                     "start_sec": float(segment.start),
-                    "end_sec": float(segment.end),
+                    "end_sec": end_sec,
                     "text": text,
                 }
             )
+        if on_segment is not None and results:
+            on_segment(float(results[-1]["end_sec"]))
         return results
 
 

@@ -119,12 +119,45 @@ function buildAssForCandidatesAbsolute(candidates, options = {}) {
   return buildAssDocument(cues, options);
 }
 
+function collectCuesFromTranscripts(transcripts) {
+  const cues = [];
+  for (const item of transcripts || []) {
+    const absStart = Number(item.start_sec) || 0;
+    const absEnd = Math.max(absStart + 0.2, Number(item.end_sec) || absStart + 0.2);
+    const track = Number(item.track) || 1;
+    const label = item.label || `トラック${track}`;
+    const text = String(item.text || '').trim();
+    if (!text) continue;
+    cues.push({
+      track,
+      start: absStart,
+      end: absEnd,
+      text: `[${label}] ${text}`,
+    });
+  }
+  cues.sort((left, right) => left.start - right.start || left.track - right.track);
+  return cues;
+}
+
+function buildAssForTranscriptsAbsolute(transcripts, options = {}) {
+  const cues = collectCuesFromTranscripts(transcripts);
+  if (cues.length === 0) {
+    return '';
+  }
+  return buildAssDocument(cues, {
+    title: 'SO Highlight full',
+    ...options,
+  });
+}
+
 module.exports = {
   DEFAULT_TRACK_ASS_COLORS,
   hexRgbToAssColor,
   assColorForTrack,
   collectCuesFromCandidates,
+  collectCuesFromTranscripts,
   buildAssDocument,
   buildAssForCandidate,
   buildAssForCandidatesAbsolute,
+  buildAssForTranscriptsAbsolute,
 };

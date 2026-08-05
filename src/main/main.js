@@ -294,8 +294,26 @@ function registerIpc() {
     return {
       ok: Boolean(result?.ok),
       aborted: Boolean(result?.aborted),
+      kind: result?.kind || null,
       jobs: analysisQueue.listJobs(),
     };
+  });
+  ipcMain.handle('jobs:transcribe-full', (_event, jobId) => {
+    try {
+      const result = analysisQueue.enqueueFullTranscript(jobId);
+      broadcastJobs();
+      return {
+        ok: Boolean(result?.ok),
+        already: Boolean(result?.already),
+        jobs: analysisQueue.listJobs(),
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        message: error.message || String(error),
+        jobs: analysisQueue.listJobs(),
+      };
+    }
   });
   ipcMain.handle('jobs:delete', (_event, jobId) => {
     analysisQueue.cancel(jobId, { markCancelled: false });

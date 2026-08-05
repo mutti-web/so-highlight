@@ -40,6 +40,8 @@ function pickExportSettings(exportConfig = {}) {
     export_resolve_markers: exportConfig.export_resolve_markers !== false,
     export_ass_clip: exportConfig.export_ass_clip !== false,
     export_ass_source: exportConfig.export_ass_source !== false,
+    export_full_srt: Boolean(exportConfig.export_full_srt),
+    export_full_csv: Boolean(exportConfig.export_full_csv),
   };
 }
 
@@ -173,6 +175,12 @@ function validateAndNormalizeExportPatch(current, patch = {}) {
   if (patch.export_ass_source != null) {
     next.export_ass_source = Boolean(patch.export_ass_source);
   }
+  if (patch.export_full_srt != null) {
+    next.export_full_srt = Boolean(patch.export_full_srt);
+  }
+  if (patch.export_full_csv != null) {
+    next.export_full_csv = Boolean(patch.export_full_csv);
+  }
 
   next.video_encode_mode = 'reencode';
   next.video_codec = next.video_encoder === 'libx264' || next.video_encoder === 'auto'
@@ -193,6 +201,12 @@ function validateAndNormalizeExportPatch(current, patch = {}) {
   }
   if (next.export_ass_source == null) {
     next.export_ass_source = true;
+  }
+  if (next.export_full_srt == null) {
+    next.export_full_srt = false;
+  }
+  if (next.export_full_csv == null) {
+    next.export_full_csv = false;
   }
 
   return next;

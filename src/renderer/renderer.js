@@ -469,6 +469,7 @@ function applyJobs(jobs) {
     setView('home');
     return;
   }
+  updateFullTranscriptPanel(job);
   // 他ジョブの進捗通知では確認画面を触らない（短尺プレビューのちらつき／停止の主因）
   if (uiState.review.dirty) {
     return;
@@ -1222,6 +1223,7 @@ function renderReviewView() {
   updateReviewTimeline();
   updateReviewSummary();
   exportButton.disabled = !editable || !uiState.review.candidates.some((item) => item.selected);
+  updateFullTranscriptPanel(job);
 
   if (uiState.review.editOpen && selected && editable) {
     document.querySelector('#review-edit-start').value = Number(selected.start_sec).toFixed(1);
@@ -1304,6 +1306,56 @@ function updateReviewSummary() {
   );
   document.querySelector('#review-summary').textContent =
     `採用 ${selected.length} 件 · 合計 ${formatClock(totalSec)}`;
+}
+
+function updateFullTranscriptPanel(job) {
+  const generateBtn = document.querySelector('#review-transcribe-full');
+  const cancelBtn = document.querySelector('#review-cancel-full');
+  const statusEl = document.querySelector('#review-full-transcript-status');
+  if (!generateBtn || !cancelBtn || !statusEl) {
+    return;
+  }
+  if (!job) {
+    generateBtn.disabled = true;
+    cancelBtn.hidden = true;
+    statusEl.hidden = true;
+    return;
+  }
+  const ft = job.full_transcript || null;
+  const status = ft?.status || null;
+  const running = status === 'queued' || status === 'running';
+  const canGenerate = job.status === 'ready_for_review' || job.status === 'completed';
+  generateBtn.disabled = !canGenerate || running;
+  cancelBtn.hidden = !running;
+  cancelBtn.disabled = !running;
+
+  if (!status) {
+    statusEl.hidden = true;
+    statusEl.textContent = '';
+    return;
+  }
+
+  statusEl.hidden = false;
+  if (status === 'queued') {
+    statusEl.textContent = 'フル尺文字起こし待機中…';
+  } else if (status === 'running') {
+    const pct = Math.round(Number(ft.pct) || 0);
+    const detail = ft.detail ? ` · ${ft.detail}` : '';
+    statusEl.textContent = `フル尺文字起こし ${pct}%${detail}`;
+  } else if (status === 'completed') {
+    const paths = ft.paths || {};
+    const pathText = [paths.ass, paths.srt, paths.csv].filter(Boolean).join(' / ');
+    statusEl.textContent = pathText
+      ? `フル尺字幕を出力しました: ${pathText}`
+      : 'フル尺字幕の生成が完了しました';
+  } else if (status === 'failed') {
+    statusEl.textContent = `フル尺生成に失敗: ${ft.error?.message || '不明なエラー'}`;
+  } else if (status === 'cancelled') {
+    statusEl.textContent = 'フル尺文字起こしをキャンセルしました';
+  } else {
+    statusEl.textContent = '';
+    statusEl.hidden = true;
+  }
 }
 
 function updateReviewTimeline() {
@@ -2047,6 +2099,15 @@ async function renderExportSettings() {
       <span>元尺 .ass（ジョブ単位）</span>
       <input type="checkbox" data-export-field="export_ass_source" ${settings.export_ass_source !== false ? 'checked' : ''}>
     </label>
+    <label class="settings-field settings-field--check">
+      <span>フル尺 SRT も出力</span>
+      <input type="checkbox" data-export-field="export_full_srt" ${settings.export_full_srt ? 'checked' : ''}>
+    </label>
+    <label class="settings-field settings-field--check">
+      <span>フル尺 CSV も出力</span>
+      <input type="checkbox" data-export-field="export_full_csv" ${settings.export_full_csv ? 'checked' : ''}>
+    </label>
+    <p class="notice settings-field--wide">フル尺は確認画面の「フル尺字幕を生成」で別途実行します。ASS は常に出力し、SRT/CSV は上記トグル時のみです。</p>
   `;
 }
 
@@ -2888,6 +2949,26 @@ async function bootstrapUi() {
     const result = await window.soHighlight.exportJob(uiState.review.jobId);
     applyJobs(result.jobs);
     setMessage(result.ok ? '書き出しを開始しました' : result.message);
+  });
+
+  document.querySelector('#review-transcribe-full').addEventListener('click', async () => {
+    if (!uiState.review.jobId) return;
+    const result = await window.soHighlight.transcribeFull(uiState.review.jobId);
+    applyJobs(result.jobs || []);
+    if (!result.ok) {
+      setMessage(result.message || 'フル尺字幕の開始に失敗しました');
+      return;
+    }
+    setMessage(result.already
+      ? 'フル尺文字起こしはすでに実行中です'
+      : 'フル尺文字起こしを開始しました（時間がかかります）');
+  });
+
+  document.querySelector('#review-cancel-full').addEventListener('click', async () => {
+    if (!uiState.review.jobId) return;
+    const result = await window.soHighlight.cancelJob(uiState.review.jobId);
+    applyJobs(result.jobs || []);
+    setMessage(result.ok ? 'フル尺文字起こしをキャンセルしました' : 'キャンセルに失敗しました');
   });
 
   document.querySelector('#review-play').addEventListener('click', () => {

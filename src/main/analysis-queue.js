@@ -45,8 +45,16 @@ class AnalysisQueue {
     this.probeMediaFileFn = probeMediaFileFn;
     this.pregenerateThumbnailsFn = pregenerateThumbnailsFn;
     this.active = 0;
+    /** @type {{ jobId: string, kind: 'analyze' | 'full_transcript' }[]} */
     this.queue = [];
-    this.runningIds = new Set();
+    /** @type {Set<string>} keys like "analyze:jobId" */
+    this.runningKeys = new Set();
+    /** @type {Map<string, 'analyze' | 'full_transcript'>} */
+    this.runningByJobId = new Map();
+  }
+
+  #itemKey({ jobId, kind }) {
+    return `${kind}:${jobId}`;
   }
 
   listJobs() {
@@ -74,10 +82,44 @@ class AnalysisQueue {
   }
 
   enqueue(jobId) {
-    if (this.queue.includes(jobId) || this.runningIds.has(jobId)) {
+    this.#enqueueItem({ jobId, kind: 'analyze' });
+  }
+
+  /**
+   * 解析済みジョブのフル尺文字起こし（F25）。job.status は変えない。
+   */
+  enqueueFullTranscript(jobId) {
+    if (!this.jobStore.exists(jobId)) {
+      throw new Error('ジョブが見つかりません');
+    }
+    const job = this.jobStore.read(jobId);
+    if (!job.media?.audio_streams?.length && !job.source?.path) {
+      throw new Error('メディア情報がありません。先に解析を完了してください');
+    }
+    const ft = job.full_transcript || {};
+    if (ft.status === 'queued' || ft.status === 'running') {
+      return { ok: true, already: true };
+    }
+    job.full_transcript = {
+      status: 'queued',
+      pct: 0,
+      paths: null,
+      generated_at: null,
+      error: null,
+      detail: null,
+    };
+    this.jobStore.write(job);
+    this.emit('jobs-changed');
+    this.#enqueueItem({ jobId, kind: 'full_transcript' });
+    return { ok: true };
+  }
+
+  #enqueueItem(item) {
+    const key = this.#itemKey(item);
+    if (this.queue.some((queued) => this.#itemKey(queued) === key) || this.runningKeys.has(key)) {
       return;
     }
-    this.queue.push(jobId);
+    this.queue.push(item);
     this.#pump();
   }
 
@@ -96,29 +138,49 @@ class AnalysisQueue {
   }
 
   /**
-   * 待ち／実行中の解析を止める（F20）。
+   * 待ち／実行中の解析またはフル尺転写を止める（F20 / F25）。
    * @param {string} jobId
    * @param {{ markCancelled?: boolean }} [options]
    *   markCancelled=false は削除直前用（ジョブ JSON を触らない）
    */
   cancel(jobId, { markCancelled = true } = {}) {
-    this.queue = this.queue.filter((id) => id !== jobId);
-    const wasRunning = this.runningIds.has(jobId);
+    this.queue = this.queue.filter((item) => item.jobId !== jobId);
+    const runningKind = this.runningByJobId.get(jobId);
+    const wasRunning = Boolean(runningKind);
     if (wasRunning && typeof this.sidecar?.abort === 'function') {
       this.sidecar.abort('cancelled');
     }
 
     if (!markCancelled || !this.jobStore.exists(jobId)) {
-      return { ok: true, aborted: wasRunning };
+      return { ok: true, aborted: wasRunning, kind: runningKind || null };
     }
 
     const job = this.jobStore.read(jobId);
+
+    if (runningKind === 'full_transcript'
+      || job.full_transcript?.status === 'queued'
+      || job.full_transcript?.status === 'running') {
+      job.full_transcript = {
+        ...(job.full_transcript || {}),
+        status: 'cancelled',
+        pct: job.full_transcript?.pct || 0,
+        error: null,
+        detail: null,
+      };
+      this.jobStore.write(job);
+      this.emit('jobs-changed');
+      // フル尺実行中は job.status を触らない（解析キャンセルと混同しない）
+      if (runningKind === 'full_transcript' || !wasRunning) {
+        return { ok: true, aborted: wasRunning, kind: 'full_transcript' };
+      }
+    }
+
     const active = job.status === 'queued'
       || job.status === 'analyzing'
       || job.status === 'transcribing'
       || job.status === 'inspecting';
     if (!active && !wasRunning) {
-      return { ok: true, aborted: false };
+      return { ok: true, aborted: false, kind: null };
     }
 
     job.status = 'cancelled';
@@ -127,19 +189,27 @@ class AnalysisQueue {
     job.timestamps.finished_at = nowIso();
     this.jobStore.write(job);
     this.emit('jobs-changed');
-    return { ok: true, aborted: wasRunning };
+    return { ok: true, aborted: wasRunning, kind: runningKind || 'analyze' };
   }
 
   #pump() {
     while (this.active < this.maxConcurrent && this.queue.length > 0) {
-      const jobId = this.queue.shift();
+      const item = this.queue.shift();
+      const key = this.#itemKey(item);
       this.active += 1;
-      this.runningIds.add(jobId);
-      this.#run(jobId)
+      this.runningKeys.add(key);
+      this.runningByJobId.set(item.jobId, item.kind);
+      const runner = item.kind === 'full_transcript'
+        ? this.#runFullTranscript(item.jobId)
+        : this.#run(item.jobId);
+      runner
         .catch(() => {})
         .finally(() => {
           this.active -= 1;
-          this.runningIds.delete(jobId);
+          this.runningKeys.delete(key);
+          if (this.runningByJobId.get(item.jobId) === item.kind) {
+            this.runningByJobId.delete(item.jobId);
+          }
           this.#pump();
         });
     }
@@ -464,6 +534,218 @@ class AnalysisQueue {
       this.jobStore.write(job);
       this.emit('jobs-changed');
       diag?.error('analyze_queue_failed', {
+        message: error.message || String(error),
+      });
+    } finally {
+      if (diag && this.sidecar?.removeListener) {
+        this.sidecar.removeListener('stderr', onSidecarStderr);
+      }
+      diag?.close('log_close');
+    }
+  }
+
+  async #runFullTranscript(jobId) {
+    if (!this.jobStore.exists(jobId)) {
+      return;
+    }
+    let job = this.jobStore.read(jobId);
+    const config = this.readAppConfig();
+    const ffmpegPath = this.resolveFfmpegPath();
+    if (!ffmpegPath) {
+      job.full_transcript = {
+        status: 'failed',
+        pct: 0,
+        paths: null,
+        generated_at: null,
+        error: { code: 'ffmpeg_missing', message: 'FFmpeg が見つかりません' },
+        detail: null,
+      };
+      this.jobStore.write(job);
+      this.emit('jobs-changed');
+      return;
+    }
+
+    job.full_transcript = {
+      status: 'running',
+      pct: 2,
+      paths: null,
+      generated_at: null,
+      error: null,
+      detail: '準備中',
+    };
+    job = this.jobStore.write(job);
+    this.emit('jobs-changed');
+
+    const cacheDir = path.join(this.cacheDir, job.id);
+    fs.mkdirSync(cacheDir, { recursive: true });
+
+    let diag = null;
+    if (this.logsDir) {
+      try {
+        diag = createAnalyzeLog({
+          logsDir: this.logsDir,
+          jobId: `${job.id}_full`,
+          logFullPaths: Boolean(config.privacy?.log_full_paths),
+        });
+        diag.info('full_transcript_start', {
+          tracks: job.settings_snapshot?.analysis_audio_tracks || [],
+          duration_sec: job.media?.duration_sec || null,
+        });
+      } catch {
+        diag = null;
+      }
+    }
+
+    const onSidecarStderr = (text) => {
+      diag?.warn('sidecar_stderr', { text: String(text || '').slice(0, 1500) });
+    };
+    if (diag && this.sidecar?.on) {
+      this.sidecar.on('stderr', onSidecarStderr);
+    }
+
+    try {
+      job = await this.#ensureMedia(job);
+      if (!this.jobStore.exists(jobId)) {
+        return;
+      }
+      job = this.jobStore.write(job);
+      job = this.jobStore.read(jobId);
+      if (job.full_transcript?.status === 'cancelled') {
+        return;
+      }
+
+      // settings_snapshot が無い場合（古いジョブ）はプロファイルから再構築
+      if (!job.settings_snapshot) {
+        ensureDefaultProfile(this.profilesDir);
+        const profile = readProfile(
+          this.profilesDir,
+          job.profile_id || config.watch.default_profile_id || 'default',
+        );
+        const modelName = config.whisper?.model || 'base';
+        const modelPath = this.modelsDir
+          ? path.join(this.modelsDir, modelName)
+          : null;
+        job.settings_snapshot = buildSettingsSnapshot(
+          profile,
+          config.export,
+          {
+            ...config.whisper,
+            model_path: modelPath,
+          },
+        );
+        job = this.jobStore.write(job);
+      }
+
+      let lastProgressEmitAt = 0;
+      const applyProgress = (progress, { force = false } = {}) => {
+        if (!this.jobStore.exists(jobId)) {
+          return;
+        }
+        const live = this.jobStore.read(jobId);
+        if (live.full_transcript?.status === 'cancelled') {
+          return;
+        }
+        const pct = Math.max(0, Math.min(99, Number(progress.pct) || 0));
+        job.full_transcript = {
+          ...(job.full_transcript || {}),
+          status: 'running',
+          pct,
+          detail: progress.detail || progress.label || null,
+          error: null,
+        };
+        const now = Date.now();
+        if (!force && now - lastProgressEmitAt < 700) {
+          return;
+        }
+        lastProgressEmitAt = now;
+        job = this.jobStore.write(job);
+        this.emit('jobs-changed');
+      };
+
+      const response = await this.sidecar.request('transcribe_full', {
+        source: job.source,
+        media: job.media,
+        settings_snapshot: job.settings_snapshot,
+        ffmpeg_path: ffmpegPath,
+        cache_dir: cacheDir,
+      }, {
+        timeoutMs: 4 * 60 * 60 * 1000,
+        onProgress: (progress) => applyProgress(progress),
+        onLog: (entry) => {
+          const level = entry?.level === 'error' || entry?.level === 'warn'
+            ? entry.level
+            : 'info';
+          diag?.[level]?.(entry?.event || 'sidecar_log', entry?.data || {});
+        },
+      });
+
+      if (!this.jobStore.exists(jobId)) {
+        return;
+      }
+      job = this.jobStore.read(jobId);
+      if (job.full_transcript?.status === 'cancelled') {
+        return;
+      }
+
+      const { writeFullTranscriptOutputs } = require('./full-transcript');
+      const written = writeFullTranscriptOutputs({
+        job,
+        transcripts: response.transcripts || [],
+        exportConfig: config.export,
+        media: job.media,
+      });
+
+      job.full_transcript = {
+        status: 'completed',
+        pct: 100,
+        paths: written.paths,
+        generated_at: nowIso(),
+        error: null,
+        detail: null,
+        fps: written.fps,
+        transcript_count: (response.transcripts || []).length,
+      };
+      this.jobStore.write(job);
+      this.emit('jobs-changed');
+      diag?.info('full_transcript_done', {
+        paths: written.paths,
+        transcript_count: (response.transcripts || []).length,
+      });
+    } catch (error) {
+      if (!this.jobStore.exists(jobId)) {
+        return;
+      }
+      job = this.jobStore.read(jobId);
+      if (job.full_transcript?.status === 'cancelled' || isCancelError(error)) {
+        if (job.full_transcript?.status !== 'cancelled') {
+          job.full_transcript = {
+            ...(job.full_transcript || {}),
+            status: 'cancelled',
+            error: null,
+            detail: null,
+          };
+          this.jobStore.write(job);
+          this.emit('jobs-changed');
+        }
+        diag?.info('full_transcript_cancelled', {
+          message: error.message || String(error),
+        });
+        return;
+      }
+      job.full_transcript = {
+        status: 'failed',
+        pct: job.full_transcript?.pct || 0,
+        paths: null,
+        generated_at: null,
+        error: {
+          code: 'transcribe_full_failed',
+          message: error.message || String(error),
+        },
+        detail: null,
+      };
+      this.jobStore.write(job);
+      this.emit('jobs-changed');
+      diag?.error('full_transcript_failed', {
         message: error.message || String(error),
       });
     } finally {

@@ -38,7 +38,7 @@
           </span>
           <div>
             <strong>SO Highlight</strong>
-            <span class="sidebar__version">v0.3.4</span>
+            <span class="sidebar__version">v0.3.5</span>
           </div>
         </div>
         <button id="nav-new-job" type="button" class="btn btn--primary btn--block btn--icon">
@@ -394,6 +394,14 @@
 
               <footer class="review-footer">
                 <p id="review-summary" class="notice">採用 0 件</p>
+                <div id="review-full-transcript" class="review-full-transcript">
+                  <p class="notice">フル尺字幕は元動画タイムライン全体の文字起こしです（候補区間のみではありません）。時間がかかります。</p>
+                  <div class="review-footer__actions review-full-transcript__actions">
+                    <button id="review-transcribe-full" type="button" class="btn btn--ghost">フル尺字幕を生成</button>
+                    <button id="review-cancel-full" type="button" class="btn btn--ghost" hidden>キャンセル</button>
+                  </div>
+                  <p id="review-full-transcript-status" class="notice" hidden></p>
+                </div>
                 <div class="review-footer__actions">
                   <button id="review-save-draft" type="button" class="btn btn--ghost">下書きを保存</button>
                   <button id="review-export" type="button" class="btn btn--primary">採用分を書き出し →</button>

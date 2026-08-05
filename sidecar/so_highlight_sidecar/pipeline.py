@@ -31,6 +31,7 @@ PHASE_LABELS = {
     "metrics": "音量解析",
     "whisper": "文字起こし",
     "scoring": "スコア計算",
+    "full_transcript": "フル尺文字起こし",
 }
 
 
@@ -388,6 +389,247 @@ def _analyze_job_impl(
     )
     return {
         "candidates": scored,
+        "duration_sec": duration_sec,
+        "whisper_backend": whisper_meta.get("backend") or type(backend).__name__,
+        "whisper_stub_reason": whisper_meta.get("stub_reason"),
+        "whisper_device": whisper_meta.get("device"),
+        "whisper_compute_type": whisper_meta.get("compute_type"),
+        "whisper_device_fallback": bool(whisper_meta.get("device_fallback")),
+        "whisper_cuda_runtime": whisper_meta.get("cuda_runtime"),
+        "whisper_device_fallback_reason": whisper_meta.get("device_fallback_reason"),
+    }
+
+
+def transcribe_full_job(
+    payload: Mapping[str, Any],
+    on_progress: ProgressCallback | None = None,
+    on_log: LogCallback | None = None,
+) -> dict[str, Any]:
+    """Full-length Whisper over analysis tracks (F25). Reuses track_*.wav when present."""
+    try:
+        return _transcribe_full_job_impl(payload, on_progress=on_progress, on_log=on_log)
+    finally:
+        released = release_compute_resources()
+        _log(
+            on_log,
+            "info",
+            "release_compute_resources",
+            gc=released.get("gc"),
+            cuda_empty_cache=released.get("cuda_empty_cache"),
+        )
+
+
+def _transcribe_full_job_impl(
+    payload: Mapping[str, Any],
+    on_progress: ProgressCallback | None = None,
+    on_log: LogCallback | None = None,
+) -> dict[str, Any]:
+    source = payload["source"]
+    settings = payload["settings_snapshot"]
+    media = payload.get("media") or {}
+    ffmpeg_path = payload["ffmpeg_path"]
+    cache_dir = Path(payload["cache_dir"])
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    selected_tracks = [int(track) for track in settings["analysis_audio_tracks"]]
+    audio_streams = media.get("audio_streams") or []
+    available_count = len(audio_streams) if audio_streams else int(
+        media.get("audio_stream_count") or 0
+    )
+    if available_count == 0:
+        available_count = max(selected_tracks) if selected_tracks else 0
+
+    validate_tracks(
+        available_count,
+        selected_tracks,
+        settings.get("expected_audio_track_count"),
+    )
+
+    duration_sec = float(media.get("duration_sec") or 0.0)
+    whisper_settings = settings.get("whisper") or {}
+    labels = settings.get("track_labels") or {}
+    crosstalk_enabled = settings.get("crosstalk_filter_enabled", True) is not False
+    crosstalk_min_overlap = float(settings.get("crosstalk_min_overlap_sec") or 0.15)
+
+    _log(
+        on_log,
+        "info",
+        "transcribe_full_start",
+        duration_sec=duration_sec,
+        tracks=selected_tracks,
+        whisper_model=str(whisper_settings.get("model") or ""),
+    )
+
+    track_total = max(1, len(selected_tracks))
+    track_wavs: dict[int, str] = {}
+    track_metrics: dict[int, list[dict[str, float]]] = {}
+
+    for index, track in enumerate(selected_tracks, start=1):
+        wav_path = str(cache_dir / f"track_{track}.wav")
+        if not Path(wav_path).is_file():
+            _report(
+                on_progress,
+                phase="extract",
+                current=index,
+                total=track_total,
+                pct=int(5 + 15 * (index - 1) / track_total),
+                detail=f"トラック{track} 抽出",
+            )
+            extract_audio_track(
+                ffmpeg_path=ffmpeg_path,
+                source_path=source["path"],
+                track_index_1based=track,
+                output_wav=wav_path,
+            )
+        track_wavs[track] = wav_path
+        if crosstalk_enabled and len(selected_tracks) >= 2:
+            _rate, metrics = wav_frame_metrics(wav_path)
+            track_metrics[track] = metrics
+            if duration_sec <= 0 and metrics:
+                duration_sec = float(metrics[-1]["t"])
+
+    backend, whisper_meta = create_whisper_backend(whisper_settings, on_log=on_log)
+    base_opts = transcribe_options_from_settings(whisper_settings)
+    whisper_meta_progress = {
+        "whisper_model": str(whisper_settings.get("model") or ""),
+        "whisper_device": whisper_meta.get("device"),
+        "whisper_compute_type": whisper_meta.get("compute_type"),
+        "whisper_device_fallback": bool(whisper_meta.get("device_fallback")),
+        "whisper_cuda_runtime": whisper_meta.get("cuda_runtime"),
+        "whisper_device_fallback_reason": whisper_meta.get("device_fallback_reason"),
+    }
+
+    transcripts: list[dict[str, Any]] = []
+    for index, track in enumerate(selected_tracks, start=1):
+        track_label = labels.get(str(track)) or labels.get(track) or f"トラック{track}"
+        track_opts = {
+            **base_opts,
+            "initial_prompt": resolve_prompt_for_track(track, settings, whisper_settings),
+        }
+        base_pct = 20 + int(70 * (index - 1) / track_total)
+
+        def make_on_segment(track_index: int = index, base: int = base_pct):
+            def _on_segment(end_sec: float) -> None:
+                if duration_sec > 0:
+                    frac = max(0.0, min(1.0, float(end_sec) / duration_sec))
+                else:
+                    frac = 0.0
+                track_span = max(1, int(70 / track_total))
+                pct = min(94, base + int(track_span * frac))
+                _report(
+                    on_progress,
+                    phase="full_transcript",
+                    current=track_index,
+                    total=track_total,
+                    pct=pct,
+                    detail=f"{track_label} · {end_sec:.0f}s",
+                    **whisper_meta_progress,
+                )
+
+            return _on_segment
+
+        _report(
+            on_progress,
+            phase="full_transcript",
+            current=index,
+            total=track_total,
+            pct=base_pct,
+            detail=f"{track_label} 開始",
+            **whisper_meta_progress,
+        )
+        _log(
+            on_log,
+            "info",
+            "transcribe_full_track_start",
+            track=track,
+            audio_sec=round(duration_sec, 3) if duration_sec else None,
+        )
+        t0 = time.perf_counter()
+        try:
+            segments = backend.transcribe(
+                track_wavs[track],
+                on_segment=make_on_segment(),
+                **track_opts,
+            )
+        except Exception as transcribe_error:  # noqa: BLE001
+            using_cuda = str(whisper_meta.get("device") or "").lower().startswith("cuda")
+            if using_cuda and is_cuda_library_error(transcribe_error):
+                _log(
+                    on_log,
+                    "warn",
+                    "cuda_inference_failed_fallback_cpu",
+                    error=str(transcribe_error),
+                    track=track,
+                )
+                cpu_settings = {
+                    **dict(whisper_settings),
+                    "device": "cpu",
+                    "compute_type": "int8",
+                }
+                backend, whisper_meta = create_whisper_backend(cpu_settings, on_log=on_log)
+                whisper_meta["device_fallback"] = True
+                whisper_meta["device_fallback_reason"] = str(transcribe_error)
+                whisper_meta_progress = {
+                    "whisper_model": str(whisper_settings.get("model") or ""),
+                    "whisper_device": whisper_meta.get("device"),
+                    "whisper_compute_type": whisper_meta.get("compute_type"),
+                    "whisper_device_fallback": True,
+                    "whisper_cuda_runtime": whisper_meta.get("cuda_runtime"),
+                    "whisper_device_fallback_reason": str(transcribe_error),
+                }
+                segments = backend.transcribe(
+                    track_wavs[track],
+                    on_segment=make_on_segment(),
+                    **track_opts,
+                )
+            else:
+                raise
+        elapsed_ms = int((time.perf_counter() - t0) * 1000)
+        _log(
+            on_log,
+            "info",
+            "transcribe_full_track_end",
+            track=track,
+            elapsed_ms=elapsed_ms,
+            segment_count=len(segments),
+        )
+        for segment in segments:
+            transcripts.append(
+                {
+                    "track": int(track),
+                    "label": track_label,
+                    "start_sec": round(float(segment["start_sec"]), 3),
+                    "end_sec": round(float(segment["end_sec"]), 3),
+                    "text": segment["text"],
+                }
+            )
+
+    transcripts.sort(key=lambda item: (float(item["start_sec"]), int(item["track"])))
+    if crosstalk_enabled and len(selected_tracks) >= 2 and track_metrics:
+        transcripts = filter_crosstalk_transcripts(
+            transcripts,
+            track_metrics,
+            min_overlap_sec=crosstalk_min_overlap,
+        )
+
+    _report(
+        on_progress,
+        phase="full_transcript",
+        current=track_total,
+        total=track_total,
+        pct=96,
+        detail="完了",
+        **whisper_meta_progress,
+    )
+    _log(
+        on_log,
+        "info",
+        "transcribe_full_done",
+        transcript_count=len(transcripts),
+        whisper_device=whisper_meta.get("device"),
+    )
+    return {
+        "transcripts": transcripts,
         "duration_sec": duration_sec,
         "whisper_backend": whisper_meta.get("backend") or type(backend).__name__,
         "whisper_stub_reason": whisper_meta.get("stub_reason"),
