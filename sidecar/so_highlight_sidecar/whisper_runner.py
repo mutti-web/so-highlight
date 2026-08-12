@@ -14,11 +14,13 @@ def build_transcribe_kwargs(
     vad_filter: bool = True,
     vad_threshold: float = 0.5,
     initial_prompt: str | None = None,
+    condition_on_previous_text: bool = True,
 ) -> dict[str, Any]:
     """Build kwargs for faster_whisper WhisperModel.transcribe."""
     kwargs: dict[str, Any] = {
         "language": language or "ja",
         "vad_filter": bool(vad_filter),
+        "condition_on_previous_text": bool(condition_on_previous_text),
     }
     if kwargs["vad_filter"]:
         kwargs["vad_parameters"] = {"threshold": float(vad_threshold)}
@@ -32,6 +34,7 @@ def transcribe_options_from_settings(settings: Mapping[str, Any]) -> dict[str, A
     """Options for WhisperBackend.transcribe (not raw faster-whisper)."""
     prompt = settings.get("initial_prompt")
     prompt_text = None if prompt is None else str(prompt).strip() or None
+    condition = settings.get("condition_on_previous_text")
     return {
         "language": str(settings.get("language") or "ja"),
         "vad_filter": settings.get("vad_filter", True) is not False,
@@ -39,6 +42,8 @@ def transcribe_options_from_settings(settings: Mapping[str, Any]) -> dict[str, A
             settings.get("vad_threshold") if settings.get("vad_threshold") is not None else 0.5
         ),
         "initial_prompt": prompt_text,
+        # 長尺で True だと時刻ドリフト／反復が連鎖しやすい。明示指定がなければ True（候補区間向け）
+        "condition_on_previous_text": True if condition is None else bool(condition),
     }
 
 
@@ -324,6 +329,7 @@ class WhisperBackend(Protocol):
         vad_filter: bool = True,
         vad_threshold: float = 0.5,
         initial_prompt: str | None = None,
+        condition_on_previous_text: bool = True,
         on_segment: Callable[[float], None] | None = None,
     ) -> list[dict[str, Any]]:
         ...
@@ -343,9 +349,11 @@ class StubWhisper:
         vad_filter: bool = True,
         vad_threshold: float = 0.5,
         initial_prompt: str | None = None,
+        condition_on_previous_text: bool = True,
         on_segment: Callable[[float], None] | None = None,
     ) -> list[dict[str, Any]]:
         del language, wav_path, vad_filter, vad_threshold, initial_prompt
+        del condition_on_previous_text
         results = [
             {
                 "start_sec": 0.0,
@@ -397,6 +405,7 @@ class FasterWhisperBackend:
         vad_filter: bool = True,
         vad_threshold: float = 0.5,
         initial_prompt: str | None = None,
+        condition_on_previous_text: bool = True,
         on_segment: Callable[[float], None] | None = None,
     ) -> list[dict[str, Any]]:
         options = build_transcribe_kwargs(
@@ -404,6 +413,7 @@ class FasterWhisperBackend:
             vad_filter=vad_filter,
             vad_threshold=vad_threshold,
             initial_prompt=initial_prompt,
+            condition_on_previous_text=condition_on_previous_text,
         )
         segments, _info = self._model.transcribe(wav_path, **options)
         results: list[dict[str, Any]] = []

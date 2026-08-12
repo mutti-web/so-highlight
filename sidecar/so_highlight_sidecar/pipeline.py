@@ -14,7 +14,7 @@ from .analyze import (
     wav_frame_metrics,
 )
 from .crosstalk import filter_crosstalk_transcripts
-from .media import cut_audio_segment, extract_audio_track
+from .media import cut_audio_segment, extract_audio_track, wav_duration_sec
 from .whisper_runner import (
     create_whisper_backend,
     is_cuda_library_error,
@@ -466,7 +466,21 @@ def _transcribe_full_job_impl(
 
     for index, track in enumerate(selected_tracks, start=1):
         wav_path = str(cache_dir / f"track_{track}.wav")
-        if not Path(wav_path).is_file():
+        reuse = Path(wav_path).is_file()
+        if reuse and duration_sec > 0:
+            cached_dur = wav_duration_sec(wav_path)
+            # キャッシュが短すぎ／長すぎるときは再抽出（解析中断の残骸など）
+            if cached_dur <= 0 or abs(cached_dur - duration_sec) > max(2.0, duration_sec * 0.02):
+                _log(
+                    on_log,
+                    "warn",
+                    "transcribe_full_wav_stale",
+                    track=track,
+                    cached_sec=round(cached_dur, 3),
+                    media_sec=round(duration_sec, 3),
+                )
+                reuse = False
+        if not reuse:
             _report(
                 on_progress,
                 phase="extract",
@@ -482,6 +496,15 @@ def _transcribe_full_job_impl(
                 output_wav=wav_path,
             )
         track_wavs[track] = wav_path
+        wav_sec = wav_duration_sec(wav_path)
+        _log(
+            on_log,
+            "info",
+            "transcribe_full_wav_ready",
+            track=track,
+            reused=reuse,
+            wav_sec=round(wav_sec, 3) if wav_sec else None,
+        )
         if crosstalk_enabled and len(selected_tracks) >= 2:
             _rate, metrics = wav_frame_metrics(wav_path)
             track_metrics[track] = metrics
@@ -490,6 +513,11 @@ def _transcribe_full_job_impl(
 
     backend, whisper_meta = create_whisper_backend(whisper_settings, on_log=on_log)
     base_opts = transcribe_options_from_settings(whisper_settings)
+    # フル尺は窓またぎの文脈連鎖を切る（時刻圧縮・反復の連鎖を防ぐ）
+    base_opts = {
+        **base_opts,
+        "condition_on_previous_text": False,
+    }
     whisper_meta_progress = {
         "whisper_model": str(whisper_settings.get("model") or ""),
         "whisper_device": whisper_meta.get("device"),
@@ -592,6 +620,9 @@ def _transcribe_full_job_impl(
             track=track,
             elapsed_ms=elapsed_ms,
             segment_count=len(segments),
+            first_sec=round(float(segments[0]["start_sec"]), 3) if segments else None,
+            last_sec=round(float(segments[-1]["end_sec"]), 3) if segments else None,
+            wav_sec=round(wav_duration_sec(track_wavs[track]), 3),
         )
         for segment in segments:
             transcripts.append(

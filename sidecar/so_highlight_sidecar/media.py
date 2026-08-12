@@ -3,7 +3,21 @@
 from __future__ import annotations
 
 import subprocess
+import wave
 from pathlib import Path
+
+
+def wav_duration_sec(path: str) -> float:
+    """Return WAV duration in seconds (0 if unreadable)."""
+    try:
+        with wave.open(path, "rb") as handle:
+            frames = handle.getnframes()
+            rate = handle.getframerate()
+            if rate <= 0:
+                return 0.0
+            return float(frames) / float(rate)
+    except (OSError, wave.Error, ValueError):
+        return 0.0
 
 
 def extract_audio_track(

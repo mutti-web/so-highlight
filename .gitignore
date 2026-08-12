@@ -10,5 +10,6 @@ design-sample/
 resources/ffmpeg/*
 !resources/ffmpeg/README.md
 sidecar/.venv/
+.bench/
 **/__pycache__/
 *.pyc

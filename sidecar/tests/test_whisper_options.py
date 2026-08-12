@@ -12,11 +12,13 @@ def test_build_transcribe_kwargs_includes_vad_and_prompt():
         vad_filter=True,
         vad_threshold=0.4,
         initial_prompt="  ゲーム実況  ",
+        condition_on_previous_text=False,
     )
     assert kwargs["language"] == "ja"
     assert kwargs["vad_filter"] is True
     assert kwargs["vad_parameters"] == {"threshold": 0.4}
     assert kwargs["initial_prompt"] == "ゲーム実況"
+    assert kwargs["condition_on_previous_text"] is False
 
 
 def test_build_transcribe_kwargs_skips_empty_prompt_and_vad_off():
@@ -24,6 +26,7 @@ def test_build_transcribe_kwargs_skips_empty_prompt_and_vad_off():
     assert kwargs["vad_filter"] is False
     assert "vad_parameters" not in kwargs
     assert "initial_prompt" not in kwargs
+    assert kwargs["condition_on_previous_text"] is True
 
 
 def test_transcribe_options_from_settings_for_backend():
@@ -40,8 +43,14 @@ def test_transcribe_options_from_settings_for_backend():
         "vad_filter": True,
         "vad_threshold": 0.6,
         "initial_prompt": "あ",
+        "condition_on_previous_text": True,
     }
     assert "vad_parameters" not in opts
+
+
+def test_transcribe_options_from_settings_respects_condition_flag():
+    opts = transcribe_options_from_settings({"condition_on_previous_text": False})
+    assert opts["condition_on_previous_text"] is False
 
 
 def test_resolve_prompt_for_track_prefers_track_then_shared():

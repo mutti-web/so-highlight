@@ -2,15 +2,26 @@
 
 from __future__ import annotations
 
+import wave
 from pathlib import Path
 
 from so_highlight_sidecar.pipeline import transcribe_full_job
+
+
+def _write_silent_wav(path: Path, duration_sec: float = 30.0, rate: int = 16000) -> None:
+    frames = max(1, int(duration_sec * rate))
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        handle.writeframes(b"\x00\x00" * frames)
 
 
 class _FakeBackend:
     def __init__(self, by_track: dict[int, list[dict]] | None = None):
         self.by_track = by_track or {}
         self.calls: list[str] = []
+        self.options: list[dict] = []
 
     def transcribe(
         self,
@@ -20,10 +31,19 @@ class _FakeBackend:
         vad_filter: bool = True,
         vad_threshold: float = 0.5,
         initial_prompt: str | None = None,
+        condition_on_previous_text: bool = True,
         on_segment=None,
     ):
-        del language, vad_filter, vad_threshold, initial_prompt
         self.calls.append(wav_path)
+        self.options.append(
+            {
+                "language": language,
+                "vad_filter": vad_filter,
+                "vad_threshold": vad_threshold,
+                "initial_prompt": initial_prompt,
+                "condition_on_previous_text": condition_on_previous_text,
+            }
+        )
         name = Path(wav_path).name
         track = int(name.replace("track_", "").replace(".wav", ""))
         segments = self.by_track.get(
@@ -66,7 +86,7 @@ def test_transcribe_full_reuses_cached_wav(tmp_path, monkeypatch):
     cache = tmp_path / "cache"
     cache.mkdir()
     for track in (1, 2):
-        (cache / f"track_{track}.wav").write_bytes(b"RIFF")
+        _write_silent_wav(cache / f"track_{track}.wav", duration_sec=30.0)
 
     backend = _FakeBackend()
     monkeypatch.setattr(
@@ -89,6 +109,7 @@ def test_transcribe_full_reuses_cached_wav(tmp_path, monkeypatch):
     )
 
     assert len(backend.calls) == 2
+    assert all(opt["condition_on_previous_text"] is False for opt in backend.options)
     assert len(result["transcripts"]) == 2
     texts = {item["text"] for item in result["transcripts"]}
     assert texts == {"line-1", "line-2"}
@@ -100,11 +121,48 @@ def test_transcribe_full_reuses_cached_wav(tmp_path, monkeypatch):
     assert result["whisper_device"] == "cpu"
 
 
+def test_transcribe_full_reextracts_stale_wav(tmp_path, monkeypatch):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    # メディア 30s に対して明らかに短いキャッシュ
+    for track in (1, 2):
+        _write_silent_wav(cache / f"track_{track}.wav", duration_sec=5.0)
+
+    backend = _FakeBackend()
+    monkeypatch.setattr(
+        "so_highlight_sidecar.pipeline.create_whisper_backend",
+        lambda settings, on_log=None: (
+            backend,
+            {"backend": "fake", "device": "cpu"},
+        ),
+    )
+
+    extracted: list[int] = []
+
+    def fake_extract(*, output_wav: str, track_index_1based: int, **_kwargs):
+        extracted.append(track_index_1based)
+        _write_silent_wav(Path(output_wav), duration_sec=30.0)
+
+    monkeypatch.setattr("so_highlight_sidecar.pipeline.extract_audio_track", fake_extract)
+
+    logs: list[dict] = []
+    result = transcribe_full_job(
+        _payload(cache),
+        on_log=lambda level, event, **data: logs.append(
+            {"level": level, "event": event, **data}
+        ),
+    )
+
+    assert extracted == [1, 2]
+    assert len(result["transcripts"]) == 2
+    assert any(item.get("event") == "transcribe_full_wav_stale" for item in logs)
+
+
 def test_transcribe_full_applies_crosstalk(tmp_path, monkeypatch):
     cache = tmp_path / "cache"
     cache.mkdir()
     for track in (1, 2):
-        (cache / f"track_{track}.wav").write_bytes(b"RIFF")
+        _write_silent_wav(cache / f"track_{track}.wav", duration_sec=30.0)
 
     backend = _FakeBackend(
         {
