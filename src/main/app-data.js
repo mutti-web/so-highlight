@@ -55,7 +55,7 @@ function createDefaultConfig({ outputDir }) {
       export_resolve_markers: true,
       export_ass_clip: true,
       export_ass_source: true,
-      export_full_srt: false,
+      export_full_srt: true,
       export_full_csv: false,
     },
     whisper: {

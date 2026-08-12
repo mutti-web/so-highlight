@@ -40,7 +40,7 @@ function pickExportSettings(exportConfig = {}) {
     export_resolve_markers: exportConfig.export_resolve_markers !== false,
     export_ass_clip: exportConfig.export_ass_clip !== false,
     export_ass_source: exportConfig.export_ass_source !== false,
-    export_full_srt: Boolean(exportConfig.export_full_srt),
+    export_full_srt: exportConfig.export_full_srt !== false,
     export_full_csv: Boolean(exportConfig.export_full_csv),
   };
 }
@@ -203,7 +203,7 @@ function validateAndNormalizeExportPatch(current, patch = {}) {
     next.export_ass_source = true;
   }
   if (next.export_full_srt == null) {
-    next.export_full_srt = false;
+    next.export_full_srt = true;
   }
   if (next.export_full_csv == null) {
     next.export_full_csv = false;

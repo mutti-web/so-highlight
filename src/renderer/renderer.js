@@ -1344,7 +1344,10 @@ function updateFullTranscriptPanel(job) {
     statusEl.textContent = `フル尺文字起こし ${pct}%${detail}`;
   } else if (status === 'completed') {
     const paths = ft.paths || {};
-    const pathText = [paths.ass, paths.srt, paths.csv].filter(Boolean).join(' / ');
+    const srtPaths = (paths.srt_tracks || [])
+      .map((item) => item.path || item)
+      .concat(Array.isArray(paths.srt) ? paths.srt : []);
+    const pathText = [...new Set([...srtPaths, paths.csv].filter(Boolean))].join(' / ');
     statusEl.textContent = pathText
       ? `フル尺字幕を出力しました: ${pathText}`
       : 'フル尺字幕の生成が完了しました';
@@ -2092,22 +2095,10 @@ async function renderExportSettings() {
       <input type="checkbox" data-export-field="export_resolve_markers" ${settings.export_resolve_markers !== false ? 'checked' : ''}>
     </label>
     <label class="settings-field settings-field--check">
-      <span>クリップ相対 .ass</span>
-      <input type="checkbox" data-export-field="export_ass_clip" ${settings.export_ass_clip !== false ? 'checked' : ''}>
-    </label>
-    <label class="settings-field settings-field--check">
-      <span>元尺 .ass（ジョブ単位）</span>
-      <input type="checkbox" data-export-field="export_ass_source" ${settings.export_ass_source !== false ? 'checked' : ''}>
-    </label>
-    <label class="settings-field settings-field--check">
-      <span>フル尺 SRT も出力</span>
-      <input type="checkbox" data-export-field="export_full_srt" ${settings.export_full_srt ? 'checked' : ''}>
-    </label>
-    <label class="settings-field settings-field--check">
       <span>フル尺 CSV も出力</span>
       <input type="checkbox" data-export-field="export_full_csv" ${settings.export_full_csv ? 'checked' : ''}>
     </label>
-    <p class="notice settings-field--wide">フル尺は確認画面の「フル尺字幕を生成」で別途実行します。ASS は常に出力し、SRT/CSV は上記トグル時のみです。</p>
+    <p class="notice settings-field--wide">Resolve 字幕は話者トラック別の <code>.srt</code>（ゲーム音以外）。<strong>File → Import → Subtitle</strong> で各ファイルを別トラックに載せ、Inspector の Track で色を一括指定します。</p>
   `;
 }
 

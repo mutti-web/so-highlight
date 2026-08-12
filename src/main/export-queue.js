@@ -9,7 +9,7 @@ const {
   buildResolveMarkerCsv,
   buildResolveMarkerEdl,
 } = require('./resolve-markers');
-const { buildAssForCandidatesAbsolute } = require('./ass');
+const { buildSrtDocumentsBySpeakerTrack, withUtf8Bom } = require('./srt');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pickExportSettings } = require('./export-settings');
@@ -257,7 +257,6 @@ class ExportQueue {
         const sourceStem = path.parse(job.source?.path || 'source').name;
         const resolvePaths = {};
         if (outputDir && fs.existsSync(outputDir)) {
-          const trackColors = job.settings_snapshot?.track_colors || {};
           if (exportSettings.export_resolve_markers) {
             const base = path.join(outputDir, `${sourceStem}_${job.id}_markers`);
             const edlPath = `${base}.edl`;
@@ -278,16 +277,21 @@ class ExportQueue {
             resolvePaths.markers_edl = edlPath;
             resolvePaths.markers_csv = csvPath;
           }
-          if (exportSettings.export_ass_source) {
-            const assContent = buildAssForCandidatesAbsolute(selected, {
-              trackColors,
-              title: `SO Highlight ${job.id}`,
+          const sourceTranscripts = selected.flatMap((item) => item.transcripts || []);
+          const srtDocs = buildSrtDocumentsBySpeakerTrack(sourceTranscripts);
+          if (srtDocs.length > 0) {
+            resolvePaths.srt_source_tracks = srtDocs.map((doc) => {
+              const srtPath = path.join(
+                outputDir,
+                `${sourceStem}_${job.id}_source_t${doc.track}.srt`,
+              );
+              fs.writeFileSync(srtPath, withUtf8Bom(doc.content), 'utf8');
+              return {
+                track: doc.track,
+                label: doc.label,
+                path: srtPath,
+              };
             });
-            if (assContent) {
-              const assPath = path.join(outputDir, `${sourceStem}_${job.id}_source.ass`);
-              fs.writeFileSync(assPath, assContent, 'utf8');
-              resolvePaths.ass_source = assPath;
-            }
           }
         }
         if (Object.keys(resolvePaths).length > 0) {

@@ -2,8 +2,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { renderFilename, uniqueOutputPath } = require('./export-naming');
-const { buildSrtForCandidate } = require('./srt');
-const { buildAssForCandidate } = require('./ass');
+const { buildSrtForCandidate, buildSrtDocumentsBySpeakerTrack, withUtf8Bom } = require('./srt');
 const {
   buildVideoEncodeArgs,
   isGpuEncoder,
@@ -373,21 +372,25 @@ async function exportCandidateClip({
   fs.renameSync(partialPath, outputPath);
 
   let srtPath = null;
-  let assPath = null;
+  const srtTrackPaths = [];
+  const clipBase = outputPath.replace(path.extname(outputPath), '');
+  const speakerDocs = buildSrtDocumentsBySpeakerTrack(candidate.transcripts || [], {
+    timeOffset: Number(candidate.start_sec) || 0,
+  });
+  for (const doc of speakerDocs) {
+    const trackPath = `${clipBase}_t${doc.track}.srt`;
+    fs.writeFileSync(trackPath, withUtf8Bom(doc.content), 'utf8');
+    srtTrackPaths.push({
+      track: doc.track,
+      label: doc.label,
+      path: trackPath,
+    });
+  }
   if (exportConfig.save_transcript_file) {
     const srtContent = buildSrtForCandidate(candidate);
     if (srtContent) {
-      srtPath = outputPath.replace(path.extname(outputPath), '.srt');
-      fs.writeFileSync(srtPath, srtContent, 'utf8');
-    }
-  }
-  if (exportConfig.export_ass_clip !== false) {
-    const assContent = buildAssForCandidate(candidate, {
-      trackColors: exportConfig.track_colors || {},
-    });
-    if (assContent) {
-      assPath = outputPath.replace(path.extname(outputPath), '.ass');
-      fs.writeFileSync(assPath, assContent, 'utf8');
+      srtPath = `${clipBase}.srt`;
+      fs.writeFileSync(srtPath, withUtf8Bom(srtContent), 'utf8');
     }
   }
 
@@ -395,7 +398,8 @@ async function exportCandidateClip({
     candidate_id: candidate.id,
     path: outputPath,
     srt_path: srtPath,
-    ass_path: assPath,
+    srt_track_paths: srtTrackPaths,
+    ass_path: null,
     status: 'success',
     encoder: usedEncoder,
     audio_mode: audioMode,

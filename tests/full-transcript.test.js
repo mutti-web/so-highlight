@@ -4,9 +4,6 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const {
-  buildAssForTranscriptsAbsolute,
-} = require('../src/main/ass');
-const {
   buildSrtForTranscriptsAbsolute,
 } = require('../src/main/srt');
 const {
@@ -35,20 +32,11 @@ const SAMPLE = [
   },
 ];
 
-test('buildAssForTranscriptsAbsolute uses absolute times and labels', () => {
-  const ass = buildAssForTranscriptsAbsolute(SAMPLE, {
-    trackColors: { 2: '#0ea5e9' },
-  });
-  assert.match(ass, /\[Script Info\]/);
-  assert.match(ass, /Dialogue: 0,0:00:10\.50,0:00:12\.00,Track2/);
-  assert.match(ass, /\[マイク1\] やあ/);
-  assert.match(ass, /full/i);
-});
-
-test('buildSrtForTranscriptsAbsolute keeps absolute times', () => {
+test('buildSrtForTranscriptsAbsolute keeps absolute times without labels by default', () => {
   const srt = buildSrtForTranscriptsAbsolute(SAMPLE);
   assert.match(srt, /00:00:10,500 --> 00:00:12,000/);
-  assert.match(srt, /\[マイク1\] やあ/);
+  assert.match(srt, /^やあ$/m);
+  assert.doesNotMatch(srt, /\[マイク1\]/);
 });
 
 test('buildFullTranscriptCsv uses Resolve-style timecode', () => {
@@ -58,19 +46,19 @@ test('buildFullTranscriptCsv uses Resolve-style timecode', () => {
   assert.match(csv, /マイク1/);
 });
 
-test('export settings include full srt/csv toggles default false', () => {
+test('export settings default full srt on and csv off', () => {
   const picked = pickExportSettings({ output_dir: 'D:/out' });
-  assert.equal(picked.export_full_srt, false);
+  assert.equal(picked.export_full_srt, true);
   assert.equal(picked.export_full_csv, false);
   const next = validateAndNormalizeExportPatch(picked, {
-    export_full_srt: true,
+    export_full_srt: false,
     export_full_csv: true,
   });
-  assert.equal(next.export_full_srt, true);
+  assert.equal(next.export_full_srt, false);
   assert.equal(next.export_full_csv, true);
 });
 
-test('writeFullTranscriptOutputs writes ass and optional companions', (t) => {
+test('writeFullTranscriptOutputs writes per-speaker srt and skips game audio', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'so-full-tx-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
@@ -81,19 +69,33 @@ test('writeFullTranscriptOutputs writes ass and optional companions', (t) => {
       settings_snapshot: { track_colors: { 2: '#0ea5e9' } },
       media: { fps: 60 },
     },
-    transcripts: SAMPLE,
+    transcripts: [
+      ...SAMPLE,
+      {
+        track: 1,
+        label: 'ゲーム音',
+        start_sec: 10,
+        end_sec: 11,
+        text: 'BGM',
+      },
+    ],
     exportConfig: {
       output_dir: root,
-      export_full_srt: true,
       export_full_csv: true,
       resolve_fps: 60,
     },
   });
 
-  assert.ok(result.paths.ass);
-  assert.ok(result.paths.srt);
+  assert.equal(result.paths.ass, undefined);
+  assert.equal(result.paths.srt_tracks.length, 2);
+  assert.match(path.basename(result.paths.srt_tracks[0].path), /_source_full_t2\.srt$/);
+  assert.match(path.basename(result.paths.srt_tracks[1].path), /_source_full_t3\.srt$/);
+  assert.equal(fs.existsSync(path.join(root, 'stream_jobabc_source_full.ass')), false);
+  const srtRaw = fs.readFileSync(result.paths.srt_tracks[0].path);
+  assert.equal(srtRaw[0], 0xEF);
+  assert.equal(srtRaw[1], 0xBB);
+  assert.equal(srtRaw[2], 0xBF);
+  assert.match(srtRaw.toString('utf8'), /やあ/);
+  assert.doesNotMatch(srtRaw.toString('utf8'), /BGM/);
   assert.ok(result.paths.csv);
-  assert.match(path.basename(result.paths.ass), /stream_jobabc_source_full\.ass$/);
-  assert.ok(fs.existsSync(result.paths.ass));
-  assert.match(fs.readFileSync(result.paths.ass, 'utf8'), /やあ/);
 });
