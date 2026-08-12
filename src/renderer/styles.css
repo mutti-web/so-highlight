@@ -1080,6 +1080,23 @@ input[type="checkbox"] {
   justify-content: flex-start;
 }
 
+.review-export-title {
+  display: grid;
+  gap: 4px;
+  margin-top: var(--space-2);
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.review-export-title input {
+  max-width: 28rem;
+  padding: 6px 10px;
+  border: 1px solid var(--outline);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+
 .review-candidate-list {
   margin: 0;
   padding: 0;

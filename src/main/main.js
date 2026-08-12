@@ -315,6 +315,30 @@ function registerIpc() {
       };
     }
   });
+  ipcMain.handle('jobs:update-export-title', (_event, payload = {}) => {
+    try {
+      const jobId = payload.jobId;
+      if (!jobId || !jobStore.exists(jobId)) {
+        return { ok: false, message: 'ジョブが見つかりません', jobs: analysisQueue.listJobs() };
+      }
+      const { sanitizeExportTitle } = require('./export-layout');
+      const job = jobStore.read(jobId);
+      const title = sanitizeExportTitle(payload.title || '', '');
+      if (!title) {
+        return { ok: false, message: 'タイトルを入力してください', jobs: analysisQueue.listJobs() };
+      }
+      job.export_title = title;
+      jobStore.write(job);
+      broadcastJobs();
+      return { ok: true, title, jobs: analysisQueue.listJobs() };
+    } catch (error) {
+      return {
+        ok: false,
+        message: error.message || String(error),
+        jobs: analysisQueue.listJobs(),
+      };
+    }
+  });
   ipcMain.handle('jobs:delete', (_event, jobId) => {
     analysisQueue.cancel(jobId, { markCancelled: false });
     const deleted = jobStore.delete(jobId);
@@ -334,9 +358,16 @@ function registerIpc() {
       const successOutput = (job.outputs || []).find(
         (item) => item.status === 'success' && item.path && fs.existsSync(item.path),
       );
-      let target = successOutput?.path
-        ? path.dirname(successOutput.path)
-        : (config.export?.output_dir || null);
+      let target = null;
+      if (job.export_root_dir && fs.existsSync(job.export_root_dir)) {
+        target = job.export_root_dir;
+      } else if (job.resolve_exports?.root_dir && fs.existsSync(job.resolve_exports.root_dir)) {
+        target = job.resolve_exports.root_dir;
+      } else if (successOutput?.path) {
+        target = path.dirname(successOutput.path);
+      } else {
+        target = config.export?.output_dir || null;
+      }
       if (!target || !fs.existsSync(target)) {
         return {
           ok: false,
@@ -546,6 +577,7 @@ function registerIpc() {
         profileId: payload.profileId || 'default',
         analysis_audio_tracks: payload.analysis_audio_tracks,
         track_labels: payload.track_labels,
+        track_names: payload.track_names,
         track_colors: payload.track_colors,
       });
       return { ok: true, profile };

@@ -12,6 +12,10 @@ function createDefaultProfile() {
       2: 'マイク1',
       3: 'マイク2',
     },
+    track_names: {
+      2: 'mic1',
+      3: 'mic2',
+    },
     track_colors: {
       2: '#0ea5e9',
       3: '#10b981',
@@ -139,6 +143,11 @@ function normalizeTrackLabels(trackLabels) {
   return labels;
 }
 
+function normalizeTrackNames(trackNames) {
+  const { normalizeTrackNames: normalize } = require('./export-layout');
+  return normalize(trackNames);
+}
+
 function normalizeHexColor(value) {
   const text = String(value || '').trim();
   const match = /^#([0-9a-fA-F]{6})$/.exec(text);
@@ -263,6 +272,10 @@ function validateAndNormalizeProfilePatch(current, patch = {}) {
 
   if (patch.track_labels != null) {
     next.track_labels = normalizeTrackLabels(patch.track_labels);
+  }
+
+  if (patch.track_names != null) {
+    next.track_names = normalizeTrackNames(patch.track_names);
   }
 
   if (patch.track_colors != null) {
@@ -410,6 +423,7 @@ function writeProfile(profilesDir, profile) {
     ...profile,
     analysis_audio_tracks: normalizeAnalysisTracks(profile.analysis_audio_tracks),
     track_labels: normalizeTrackLabels(profile.track_labels),
+    track_names: normalizeTrackNames(profile.track_names),
     track_colors: normalizeTrackColors(profile.track_colors),
     track_initial_prompts: normalizeTrackInitialPrompts(profile.track_initial_prompts),
   };
@@ -421,12 +435,14 @@ function updateAnalysisTracks(profilesDir, {
   profileId = 'default',
   analysis_audio_tracks,
   track_labels,
+  track_names,
   track_colors,
 } = {}) {
   return updateProfile(profilesDir, {
     profileId,
     analysis_audio_tracks,
     track_labels,
+    track_names,
     track_colors,
   });
 }
@@ -520,6 +536,7 @@ function buildSettingsSnapshot(profile, exportConfig, whisperConfig) {
   return {
     analysis_audio_tracks: [...(profile.analysis_audio_tracks || [])],
     track_labels: { ...(profile.track_labels || {}) },
+    track_names: normalizeTrackNames(profile.track_names),
     track_colors: normalizeTrackColors(profile.track_colors),
     expected_audio_track_count: profile.expected_audio_track_count ?? null,
     volume_threshold_dbfs: profile.volume_threshold_dbfs,
@@ -580,6 +597,8 @@ module.exports = {
   validateAndNormalizeProfilePatch,
   buildSettingsSnapshot,
   normalizeTrackColors,
+  normalizeTrackNames,
+  normalizeTrackLabels,
   normalizeTrackInitialPrompts,
   normalizeReactionWords,
   reactionWordsToText,

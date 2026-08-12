@@ -122,6 +122,31 @@ function fileNameFromJob(job) {
   return parts[parts.length - 1] || job.id || '-';
 }
 
+function pathStemFromJob(job) {
+  const name = fileNameFromJob(job);
+  return name.replace(/\.[^.]+$/, '') || job.id || 'untitled';
+}
+
+async function ensureReviewExportTitle() {
+  const input = document.querySelector('#review-export-title');
+  const title = String(input?.value || '').trim();
+  if (!title) {
+    setMessage('書き出しタイトルを入力してください');
+    input?.focus();
+    return null;
+  }
+  const result = await window.soHighlight.updateExportTitle({
+    jobId: uiState.review.jobId,
+    title,
+  });
+  if (!result.ok) {
+    setMessage(result.message || 'タイトルの保存に失敗しました');
+    return null;
+  }
+  applyJobs(result.jobs || []);
+  return result.title;
+}
+
 function statusTone(status) {
   if (status === 'failed') return 'error';
   if (status === 'completed' || status === 'ready_for_review') return 'ok';
@@ -1130,6 +1155,11 @@ function renderReviewView() {
     });
   title.textContent = '確認';
   subtitle.textContent = fileNameFromJob(job);
+  const titleInput = document.querySelector('#review-export-title');
+  if (titleInput && document.activeElement !== titleInput) {
+    titleInput.value = job.export_title || pathStemFromJob(job);
+    titleInput.disabled = !(job.status === 'ready_for_review' || job.status === 'completed');
+  }
   const totalCount = (uiState.review.candidates || []).length;
   count.textContent = sorted.length === totalCount
     ? `候補 (${totalCount})`
@@ -1763,6 +1793,7 @@ async function renderProfileSettings() {
   const profile = await window.soHighlight.getProfile(uiState.settingsProfileId);
   const selected = new Set((profile.analysis_audio_tracks || []).map(Number));
   const labels = profile.track_labels || {};
+  const names = profile.track_names || {};
   const trackPrompts = profile.track_initial_prompts || {};
   const canDelete = profile.id !== 'default' && !profile.builtin
     && profile.id !== uiState.defaultProfileId;
@@ -1773,6 +1804,7 @@ async function renderProfileSettings() {
   trackContainer.innerHTML = Array.from({ length: 6 }, (_, offset) => {
     const track = offset + 1;
     const label = labels[track] || labels[String(track)] || '';
+    const name = names[track] || names[String(track)] || '';
     const prompt = trackPrompts[track] || trackPrompts[String(track)] || '';
     const colors = profile.track_colors || {};
     const color = colors[track] || colors[String(track)]
@@ -1802,6 +1834,16 @@ async function renderProfileSettings() {
             value="${escapeHtml(label)}"
             placeholder="表示名（例: マイク1）"
             aria-label="トラック ${track} の表示名"
+          >
+          <input
+            type="text"
+            data-name-for="${track}"
+            value="${escapeHtml(name)}"
+            placeholder="name（例: mic1）"
+            pattern="[A-Za-z0-9_]*"
+            maxlength="32"
+            aria-label="トラック ${track} のファイル名用 name"
+            title="半角英数とアンダースコア。SRTファイル名に使います"
           >
         </div>
         <div class="settings-field profile-track-prompt">
@@ -1878,6 +1920,7 @@ function readProfileForm() {
   const trackContainer = document.querySelector('#profile-tracks');
   const analysis_audio_tracks = [];
   const track_labels = {};
+  const track_names = {};
   const track_colors = {};
   trackContainer.querySelectorAll('input[data-track]').forEach((checkbox) => {
     const track = Number(checkbox.dataset.track);
@@ -1887,6 +1930,10 @@ function readProfileForm() {
     const labelInput = trackContainer.querySelector(`input[data-label-for="${track}"]`);
     if (labelInput?.value.trim()) {
       track_labels[track] = labelInput.value.trim();
+    }
+    const nameInput = trackContainer.querySelector(`input[data-name-for="${track}"]`);
+    if (nameInput?.value.trim()) {
+      track_names[track] = nameInput.value.trim();
     }
     const colorInput = trackContainer.querySelector(`input[data-color-for="${track}"]`);
     if (colorInput?.value) {
@@ -1898,6 +1945,7 @@ function readProfileForm() {
     profileId: uiState.settingsProfileId || 'default',
     analysis_audio_tracks,
     track_labels,
+    track_names,
     track_colors,
     track_initial_prompts: {},
   };
@@ -2098,7 +2146,7 @@ async function renderExportSettings() {
       <span>フル尺 CSV も出力</span>
       <input type="checkbox" data-export-field="export_full_csv" ${settings.export_full_csv ? 'checked' : ''}>
     </label>
-    <p class="notice settings-field--wide">Resolve 字幕は話者トラック別の <code>.srt</code>（ゲーム音以外）。<strong>File → Import → Subtitle</strong> で各ファイルを別トラックに載せ、Inspector の Track で色を一括指定します。</p>
+    <p class="notice settings-field--wide">Resolve 字幕は話者トラック別の <code>.srt</code>（ゲーム音以外）。確認画面のタイトルフォルダへ <code>source_full_{name}.srt</code> / <code>source_markers.edl</code> / <code>highlight/</code> を出します。色は Inspector の Track で指定。</p>
   `;
 }
 
@@ -2932,6 +2980,8 @@ async function bootstrapUi() {
 
   document.querySelector('#review-export').addEventListener('click', async () => {
     if (!uiState.review.jobId) return;
+    const title = await ensureReviewExportTitle();
+    if (!title) return;
     const saved = await commitReviewDraft();
     if (!saved.ok) {
       setMessage(saved.message || '保存に失敗しました');
@@ -2939,11 +2989,13 @@ async function bootstrapUi() {
     }
     const result = await window.soHighlight.exportJob(uiState.review.jobId);
     applyJobs(result.jobs);
-    setMessage(result.ok ? '書き出しを開始しました' : result.message);
+    setMessage(result.ok ? `書き出しを開始しました（${title}/）` : result.message);
   });
 
   document.querySelector('#review-transcribe-full').addEventListener('click', async () => {
     if (!uiState.review.jobId) return;
+    const title = await ensureReviewExportTitle();
+    if (!title) return;
     const result = await window.soHighlight.transcribeFull(uiState.review.jobId);
     applyJobs(result.jobs || []);
     if (!result.ok) {
@@ -2952,7 +3004,12 @@ async function bootstrapUi() {
     }
     setMessage(result.already
       ? 'フル尺文字起こしはすでに実行中です'
-      : 'フル尺文字起こしを開始しました（時間がかかります）');
+      : `フル尺文字起こしを開始しました（${title}/）`);
+  });
+
+  document.querySelector('#review-export-title')?.addEventListener('change', async () => {
+    if (!uiState.review.jobId) return;
+    await ensureReviewExportTitle();
   });
 
   document.querySelector('#review-cancel-full').addEventListener('click', async () => {

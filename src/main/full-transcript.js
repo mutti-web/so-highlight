@@ -3,6 +3,10 @@ const path = require('node:path');
 const { buildSrtDocumentsBySpeakerTrack, withUtf8Bom } = require('./srt');
 const { formatTimecodeFromSeconds, resolveExportFps } = require('./timecode');
 const { pickExportSettings } = require('./export-settings');
+const {
+  mapSpeakerDocsToPaths,
+  resolveJobExportRoot,
+} = require('./export-layout');
 
 function buildFullTranscriptCsv(transcripts, { fps = 60 } = {}) {
   const rows = ['Timecode In,Timecode Out,Track,Label,Text'];
@@ -36,7 +40,7 @@ function writeAtomic(filePath, content, { bom = false } = {}) {
 
 /**
  * Write full-length companion files for a job.
- * @returns {{ paths: Record<string, string>, fps: number }}
+ * @returns {{ paths: Record<string, unknown>, fps: number, title: string, rootDir: string }}
  */
 function writeFullTranscriptOutputs({
   job,
@@ -49,38 +53,48 @@ function writeFullTranscriptOutputs({
   if (!outputDir) {
     throw new Error('出力フォルダが未設定です');
   }
-  fs.mkdirSync(outputDir, { recursive: true });
+
+  const { title, rootDir } = resolveJobExportRoot(outputDir, job);
+  fs.mkdirSync(rootDir, { recursive: true });
 
   const fps = resolveExportFps(settings, media || job.media);
-  const sourceStem = path.parse(job.source?.path || 'source').name;
-  const base = path.join(outputDir, `${sourceStem}_${job.id}_source_full`);
+  const trackNames = job.settings_snapshot?.track_names || {};
+  const trackLabels = job.settings_snapshot?.track_labels || {};
   const paths = {};
 
   const docs = buildSrtDocumentsBySpeakerTrack(transcripts);
   if (docs.length === 0) {
     throw new Error('フル尺字幕に出力できる文字起こしがありません');
   }
+  const mapped = mapSpeakerDocsToPaths(docs, {
+    dir: rootDir,
+    prefix: 'source_full_',
+    trackNames,
+    trackLabels,
+  });
   const srtTracks = [];
-  for (const doc of docs) {
-    const srtPath = `${base}_t${doc.track}.srt`;
-    writeAtomic(srtPath, doc.content, { bom: true });
+  for (const item of mapped) {
+    writeAtomic(item.path, item.content, { bom: true });
     srtTracks.push({
-      track: doc.track,
-      label: doc.label,
-      path: srtPath,
+      track: item.track,
+      label: item.label,
+      name: item.name,
+      path: item.path,
     });
   }
   paths.srt_tracks = srtTracks;
   paths.srt = srtTracks.map((item) => item.path);
+  paths.root_dir = rootDir;
+  paths.title = title;
 
   if (settings.export_full_csv) {
     const csvContent = buildFullTranscriptCsv(transcripts, { fps });
-    const csvPath = `${base}.csv`;
+    const csvPath = path.join(rootDir, 'source_full.csv');
     writeAtomic(csvPath, csvContent);
     paths.csv = csvPath;
   }
 
-  return { paths, fps };
+  return { paths, fps, title, rootDir };
 }
 
 module.exports = {

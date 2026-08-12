@@ -76,6 +76,7 @@ contextBridge.exposeInMainWorld('soHighlight', {
   deleteJob: (jobId) => ipcRenderer.invoke('jobs:delete', jobId),
   cancelJob: (jobId) => ipcRenderer.invoke('jobs:cancel', jobId),
   transcribeFull: (jobId) => ipcRenderer.invoke('jobs:transcribe-full', jobId),
+  updateExportTitle: (payload) => ipcRenderer.invoke('jobs:update-export-title', payload),
   revealJobOutput: (jobId) => ipcRenderer.invoke('jobs:reveal-output', jobId),
   addCandidate: (payload) => ipcRenderer.invoke('jobs:add-candidate', payload),
   resolvePreviewMedia: (payload) => ipcRenderer.invoke('media:resolve-preview', payload),

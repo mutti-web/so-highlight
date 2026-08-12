@@ -10,6 +10,11 @@ const {
   buildResolveMarkerEdl,
 } = require('./resolve-markers');
 const { buildSrtDocumentsBySpeakerTrack, withUtf8Bom } = require('./srt');
+const {
+  highlightClipBaseName,
+  mapSpeakerDocsToPaths,
+  resolveJobExportRoot,
+} = require('./export-layout');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pickExportSettings } = require('./export-settings');
@@ -160,6 +165,14 @@ class ExportQueue {
     const outputs = [];
     let failures = 0;
     let successes = 0;
+    const { title, rootDir, highlightDir } = resolveJobExportRoot(
+      config.export.output_dir,
+      job,
+    );
+    fs.mkdirSync(highlightDir, { recursive: true });
+    job.export_title = title;
+    job.export_root_dir = rootDir;
+    job = this.jobStore.write(job);
     try {
       for (let index = 0; index < selected.length; index += 1) {
         const candidate = selected[index];
@@ -189,9 +202,11 @@ class ExportQueue {
             jobId: job.id,
             exportConfig: {
               ...config.export,
-              track_colors: job.settings_snapshot?.track_colors || {},
+              track_names: job.settings_snapshot?.track_names || {},
+              track_labels: job.settings_snapshot?.track_labels || {},
             },
-            outputDir: config.export.output_dir,
+            outputDir: highlightDir,
+            clipBaseName: highlightClipBaseName(index + 1, candidate.start_sec),
             resolvedEncoder,
             onAttemptFailed: (entry) => {
               diag?.error('export_attempt_failed', {
@@ -249,62 +264,61 @@ class ExportQueue {
         this.emit('jobs-changed');
       }
 
-      // F23/F24: ジョブ単位の Resolve マーカー / 元尺 ASS（クリップ成功有無に関わらず採用候補から生成）
+      // Resolve マーカー + 採用区間の元尺 SRT（話者別）
       try {
         const exportSettings = pickExportSettings(config.export || {});
         const fps = resolveExportFps(exportSettings, job.media);
-        const outputDir = exportSettings.output_dir;
-        const sourceStem = path.parse(job.source?.path || 'source').name;
-        const resolvePaths = {};
-        if (outputDir && fs.existsSync(outputDir)) {
-          if (exportSettings.export_resolve_markers) {
-            const base = path.join(outputDir, `${sourceStem}_${job.id}_markers`);
-            const edlPath = `${base}.edl`;
-            const csvPath = `${base}.csv`;
-            fs.writeFileSync(
-              edlPath,
-              buildResolveMarkerEdl(selected, {
-                fps,
-                title: `SO Highlight ${job.id}`,
-              }),
-              'utf8',
-            );
-            fs.writeFileSync(
-              csvPath,
-              buildResolveMarkerCsv(selected, { fps }),
-              'utf8',
-            );
-            resolvePaths.markers_edl = edlPath;
-            resolvePaths.markers_csv = csvPath;
-          }
-          const sourceTranscripts = selected.flatMap((item) => item.transcripts || []);
-          const srtDocs = buildSrtDocumentsBySpeakerTrack(sourceTranscripts);
-          if (srtDocs.length > 0) {
-            resolvePaths.srt_source_tracks = srtDocs.map((doc) => {
-              const srtPath = path.join(
-                outputDir,
-                `${sourceStem}_${job.id}_source_t${doc.track}.srt`,
-              );
-              fs.writeFileSync(srtPath, withUtf8Bom(doc.content), 'utf8');
-              return {
-                track: doc.track,
-                label: doc.label,
-                path: srtPath,
-              };
-            });
-          }
+        const resolvePaths = {
+          root_dir: rootDir,
+          title,
+        };
+        if (exportSettings.export_resolve_markers) {
+          const edlPath = path.join(rootDir, 'source_markers.edl');
+          const csvPath = path.join(rootDir, 'source_markers.csv');
+          fs.writeFileSync(
+            edlPath,
+            buildResolveMarkerEdl(selected, {
+              fps,
+              title: title || `SO Highlight ${job.id}`,
+            }),
+            'utf8',
+          );
+          fs.writeFileSync(
+            csvPath,
+            buildResolveMarkerCsv(selected, { fps }),
+            'utf8',
+          );
+          resolvePaths.markers_edl = edlPath;
+          resolvePaths.markers_csv = csvPath;
         }
-        if (Object.keys(resolvePaths).length > 0) {
-          job.resolve_exports = {
-            fps,
-            ...resolvePaths,
-          };
-          diag?.info('resolve_sidecar_written', {
-            fps,
-            ...resolvePaths,
-            selected: selected.length,
+        const sourceTranscripts = selected.flatMap((item) => item.transcripts || []);
+        const srtDocs = buildSrtDocumentsBySpeakerTrack(sourceTranscripts);
+        if (srtDocs.length > 0) {
+          const mapped = mapSpeakerDocsToPaths(srtDocs, {
+            dir: rootDir,
+            prefix: 'source_selected_',
+            trackNames: job.settings_snapshot?.track_names || {},
+            trackLabels: job.settings_snapshot?.track_labels || {},
+          });
+          resolvePaths.srt_source_tracks = mapped.map((item) => {
+            fs.writeFileSync(item.path, withUtf8Bom(item.content), 'utf8');
+            return {
+              track: item.track,
+              label: item.label,
+              name: item.name,
+              path: item.path,
+            };
           });
         }
+        job.resolve_exports = {
+          fps,
+          ...resolvePaths,
+        };
+        diag?.info('resolve_sidecar_written', {
+          fps,
+          ...resolvePaths,
+          selected: selected.length,
+        });
       } catch (error) {
         diag?.warn('resolve_sidecar_failed', {
           message: String(error.message || error).slice(0, 800),

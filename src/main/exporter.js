@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { renderFilename, uniqueOutputPath } = require('./export-naming');
 const { buildSrtForCandidate, buildSrtDocumentsBySpeakerTrack, withUtf8Bom } = require('./srt');
+const { mapSpeakerDocsToPaths } = require('./export-layout');
 const {
   buildVideoEncodeArgs,
   isGpuEncoder,
@@ -246,6 +247,7 @@ async function exportCandidateClip({
   jobId,
   exportConfig,
   outputDir,
+  clipBaseName = null,
   spawnFn,
   listHardwareEncodersFn = listHardwareEncoders,
   resolvedEncoder = null,
@@ -255,14 +257,17 @@ async function exportCandidateClip({
   const start = Number(candidate.start_sec);
   const end = Number(candidate.end_sec);
   const duration = Math.max(0.1, end - start);
-  const fileName = renderFilename({
-    template: exportConfig.filename_template,
-    sourcePath,
-    startSec: start,
-    endSec: end,
-    index,
-    jobId,
-  });
+  const sourceExt = path.extname(sourcePath || '') || '.mkv';
+  const fileName = clipBaseName
+    ? `${clipBaseName}${sourceExt}`
+    : renderFilename({
+      template: exportConfig.filename_template,
+      sourcePath,
+      startSec: start,
+      endSec: end,
+      index,
+      jobId,
+    });
 
   let outputPath = path.join(outputDir, fileName);
   if (exportConfig.export_overwrite === 'rename') {
@@ -377,13 +382,19 @@ async function exportCandidateClip({
   const speakerDocs = buildSrtDocumentsBySpeakerTrack(candidate.transcripts || [], {
     timeOffset: Number(candidate.start_sec) || 0,
   });
-  for (const doc of speakerDocs) {
-    const trackPath = `${clipBase}_t${doc.track}.srt`;
-    fs.writeFileSync(trackPath, withUtf8Bom(doc.content), 'utf8');
+  const mapped = mapSpeakerDocsToPaths(speakerDocs, {
+    dir: path.dirname(outputPath),
+    prefix: `${path.basename(clipBase)}_`,
+    trackNames: exportConfig.track_names || {},
+    trackLabels: exportConfig.track_labels || {},
+  });
+  for (const item of mapped) {
+    fs.writeFileSync(item.path, withUtf8Bom(item.content), 'utf8');
     srtTrackPaths.push({
-      track: doc.track,
-      label: doc.label,
-      path: trackPath,
+      track: item.track,
+      label: item.label,
+      name: item.name,
+      path: item.path,
     });
   }
   if (exportConfig.save_transcript_file) {

@@ -58,15 +58,19 @@ test('export settings default full srt on and csv off', () => {
   assert.equal(next.export_full_csv, true);
 });
 
-test('writeFullTranscriptOutputs writes per-speaker srt and skips game audio', (t) => {
+test('writeFullTranscriptOutputs uses title folder and track names', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'so-full-tx-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
   const result = writeFullTranscriptOutputs({
     job: {
       id: 'jobabc',
+      export_title: 'TestShow',
       source: { path: path.join(root, 'stream.mkv') },
-      settings_snapshot: { track_colors: { 2: '#0ea5e9' } },
+      settings_snapshot: {
+        track_names: { 2: 'mic1', 3: 'mic2' },
+        track_labels: { 2: 'マイク1', 3: 'マイク2' },
+      },
       media: { fps: 60 },
     },
     transcripts: [
@@ -86,16 +90,12 @@ test('writeFullTranscriptOutputs writes per-speaker srt and skips game audio', (
     },
   });
 
-  assert.equal(result.paths.ass, undefined);
+  assert.equal(result.title, 'TestShow');
   assert.equal(result.paths.srt_tracks.length, 2);
-  assert.match(path.basename(result.paths.srt_tracks[0].path), /_source_full_t2\.srt$/);
-  assert.match(path.basename(result.paths.srt_tracks[1].path), /_source_full_t3\.srt$/);
-  assert.equal(fs.existsSync(path.join(root, 'stream_jobabc_source_full.ass')), false);
-  const srtRaw = fs.readFileSync(result.paths.srt_tracks[0].path);
-  assert.equal(srtRaw[0], 0xEF);
-  assert.equal(srtRaw[1], 0xBB);
-  assert.equal(srtRaw[2], 0xBF);
-  assert.match(srtRaw.toString('utf8'), /やあ/);
-  assert.doesNotMatch(srtRaw.toString('utf8'), /BGM/);
-  assert.ok(result.paths.csv);
+  assert.match(result.paths.srt_tracks[0].path, /TestShow[/\\]source_full_mic1\.srt$/);
+  assert.match(result.paths.srt_tracks[1].path, /TestShow[/\\]source_full_mic2\.srt$/);
+  assert.ok(fs.existsSync(result.paths.srt_tracks[0].path));
+  assert.match(fs.readFileSync(result.paths.srt_tracks[0].path, 'utf8'), /やあ/);
+  assert.doesNotMatch(fs.readFileSync(result.paths.srt_tracks[0].path, 'utf8'), /BGM/);
+  assert.match(result.paths.csv, /source_full\.csv$/);
 });

@@ -296,6 +296,10 @@
               <button id="review-back" type="button" class="btn btn--ghost">← ジョブ一覧へ</button>
               <h1 id="review-title">確認</h1>
               <p id="review-subtitle" class="view__subtitle"></p>
+              <label class="review-export-title">
+                書き出しタイトル
+                <input id="review-export-title" type="text" maxlength="80" placeholder="例: 2026-08-12_配信タイトル">
+              </label>
             </div>
             <div class="view__header-actions">
               <button id="review-reanalyze" type="button" class="btn btn--ghost btn--icon">
@@ -395,7 +399,7 @@
               <footer class="review-footer">
                 <p id="review-summary" class="notice">採用 0 件</p>
                 <div id="review-full-transcript" class="review-full-transcript">
-                  <p class="notice">フル尺字幕は元動画タイムライン全体の文字起こしです。ゲーム音以外をトラック別 SRT で出します。Resolve では各 SRT を別字幕トラックに読み、色は Inspector の Track で指定してください。</p>
+                  <p class="notice">フル尺字幕は元動画タイムライン全体の文字起こしです。タイトルフォルダへ話者別 SRT を出します。Resolve では各 SRT を別字幕トラックに読み、色は Inspector の Track で指定してください。</p>
                   <div class="review-footer__actions review-full-transcript__actions">
                     <button id="review-transcribe-full" type="button" class="btn btn--ghost">フル尺字幕を生成</button>
                     <button id="review-cancel-full" type="button" class="btn btn--ghost" hidden>キャンセル</button>
