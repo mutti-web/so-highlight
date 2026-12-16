@@ -1883,6 +1883,7 @@ async function renderProfileSettings() {
     ['expected_audio_track_count', '想定トラック本数（空=未設定）', profile.expected_audio_track_count ?? '', 'number'],
     ['crosstalk_filter_enabled', 'クロストーク除外（漏れ声カット）', profile.crosstalk_filter_enabled !== false, 'checkbox'],
     ['crosstalk_min_overlap_sec', 'クロストーク最小重なり (秒)', profile.crosstalk_min_overlap_sec ?? 0.15, 'number'],
+    ['crosstalk_min_db_gap', 'クロストーク最小音量差 (dB)', profile.crosstalk_min_db_gap ?? 8.0, 'number'],
   ];
 
   const reactionText = (profile.reaction_words || [])
@@ -2244,6 +2245,10 @@ async function renderWhisperSettings() {
   const whisper = await window.soHighlight.getWhisperSettings();
   const vadOn = whisper.vad_filter !== false;
   const vadThreshold = whisper.vad_threshold == null ? 0.5 : whisper.vad_threshold;
+  const wordTimestamps = whisper.word_timestamps !== false;
+  const halluSilence = whisper.hallucination_silence_threshold == null
+    ? 2.0
+    : whisper.hallucination_silence_threshold;
   const initialPrompt = whisper.initial_prompt == null
     ? 'ゲーム実況の会話です。感嘆詞：あ、えっ、やばい、マジ、うそ。表記統一：笑、草。'
     : whisper.initial_prompt;
@@ -2252,11 +2257,13 @@ async function renderWhisperSettings() {
     { id: 'large-v3', label: 'Large v3（最高精度・重い）' },
     { id: 'base', label: 'Base（軽量・CPU向け）' },
     { id: 'tiny', label: 'Tiny（動作確認）' },
+    { id: 'cohere-transcribe-2.0-nano', label: 'Cohere Transcribe 2 Nano（実験・軽量）', experimental: true },
+    { id: 'cohere-transcribe-2.0', label: 'Cohere Transcribe 2（実験・高精度）', experimental: true },
   ];
   const currentModel = whisper.model || 'base';
   const modelOptions = models.map((model) => `
     <option value="${escapeHtml(model.id)}" ${currentModel === model.id ? 'selected' : ''}>
-      ${escapeHtml(model.label || model.id)}${model.recommended ? '' : ''}
+      ${escapeHtml(model.label || model.id)}${model.experimental ? '' : ''}
     </option>
   `).join('');
   const legacyOption = whisper.legacy_model
@@ -2318,10 +2325,20 @@ async function renderWhisperSettings() {
       <span>VAD閾値 (0〜1)</span>
       <input type="number" data-whisper-field="vad_threshold" min="0" max="1" step="0.05" value="${escapeHtml(vadThreshold)}">
     </label>
+    <label class="settings-field">
+      <span>単語タイムスタンプ（字幕の時刻精度）</span>
+      <input type="checkbox" data-whisper-field="word_timestamps" ${wordTimestamps ? 'checked' : ''}>
+    </label>
+    <label class="settings-field">
+      <span>幻覚抑制・無音秒 (0で無効)</span>
+      <input type="number" data-whisper-field="hallucination_silence_threshold" min="0" max="30" step="0.5" value="${escapeHtml(halluSilence)}">
+    </label>
     <label class="settings-field settings-field--wide">
-      <span>共通初期プロンプト（トラック未指定時の既定・空欄で無効）</span>
+      <span>共通初期プロンプト（トラック未指定時の既定・空欄で無効。名前列挙は効きにくい）</span>
       <textarea data-whisper-field="initial_prompt" rows="3" maxlength="500">${escapeHtml(initialPrompt)}</textarea>
     </label>
+    <p class="notice settings-field--wide">単語タイムスタンプ ON 時のみ幻覚抑制が効きます。フル尺では文脈連鎖オフ＋単語時刻が既定です。被りで字幕が抜けるときはクロストーク音量差を上げるか除外を OFF に。</p>
+    <p class="notice settings-field--wide">Cohere Transcribe は実験オプションです。選択後に「モデルを導入」が必要（transformers / 重み取得）。VAD・初期プロンプトは Cohere 経路では使いません。</p>
     <p class="notice settings-field--wide">
       導入状態: ${whisper.model_ready
     ? '導入済み'
@@ -2620,6 +2637,7 @@ const WIZARD_MODELS = [
   { id: 'base', title: 'Base', desc: '軽量。初回導入向け。', recommended: true },
   { id: 'large-v3-turbo', title: 'Large v3 Turbo', desc: '高精度・GPU向け。容量大。' },
   { id: 'tiny', title: 'Tiny', desc: '動作確認向け。' },
+  { id: 'cohere-transcribe-2.0-nano', title: 'Cohere Nano', desc: '実験。時刻付き・別エンジン。' },
 ];
 
 function renderWizardDots() {

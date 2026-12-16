@@ -15,19 +15,43 @@ def build_transcribe_kwargs(
     vad_threshold: float = 0.5,
     initial_prompt: str | None = None,
     condition_on_previous_text: bool = True,
+    word_timestamps: bool = False,
+    hallucination_silence_threshold: float | None = None,
+    compression_ratio_threshold: float | None = None,
+    no_speech_threshold: float | None = None,
+    log_prob_threshold: float | None = None,
 ) -> dict[str, Any]:
     """Build kwargs for faster_whisper WhisperModel.transcribe."""
     kwargs: dict[str, Any] = {
         "language": language or "ja",
         "vad_filter": bool(vad_filter),
         "condition_on_previous_text": bool(condition_on_previous_text),
+        "word_timestamps": bool(word_timestamps),
     }
     if kwargs["vad_filter"]:
         kwargs["vad_parameters"] = {"threshold": float(vad_threshold)}
     prompt = (initial_prompt or "").strip()
     if prompt:
         kwargs["initial_prompt"] = prompt
+    # hallucination_silence_threshold は word_timestamps=True のときだけ有効
+    if kwargs["word_timestamps"] and hallucination_silence_threshold is not None:
+        kwargs["hallucination_silence_threshold"] = float(hallucination_silence_threshold)
+    if compression_ratio_threshold is not None:
+        kwargs["compression_ratio_threshold"] = float(compression_ratio_threshold)
+    if no_speech_threshold is not None:
+        kwargs["no_speech_threshold"] = float(no_speech_threshold)
+    if log_prob_threshold is not None:
+        kwargs["log_prob_threshold"] = float(log_prob_threshold)
     return kwargs
+
+
+def _optional_float(value: Any) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def transcribe_options_from_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
@@ -35,6 +59,13 @@ def transcribe_options_from_settings(settings: Mapping[str, Any]) -> dict[str, A
     prompt = settings.get("initial_prompt")
     prompt_text = None if prompt is None else str(prompt).strip() or None
     condition = settings.get("condition_on_previous_text")
+    word_timestamps = settings.get("word_timestamps") is True
+    hallu = _optional_float(settings.get("hallucination_silence_threshold"))
+    # 単語時刻 ON で閾値が未指定なら無音幻覚スキップの既定を入れる（0 以下は無効）
+    if word_timestamps and hallu is None:
+        hallu = 2.0
+    if hallu is not None and hallu <= 0:
+        hallu = None
     return {
         "language": str(settings.get("language") or "ja"),
         "vad_filter": settings.get("vad_filter", True) is not False,
@@ -44,7 +75,37 @@ def transcribe_options_from_settings(settings: Mapping[str, Any]) -> dict[str, A
         "initial_prompt": prompt_text,
         # 長尺で True だと時刻ドリフト／反復が連鎖しやすい。明示指定がなければ True（候補区間向け）
         "condition_on_previous_text": True if condition is None else bool(condition),
+        "word_timestamps": word_timestamps,
+        "hallucination_silence_threshold": hallu,
+        "compression_ratio_threshold": _optional_float(settings.get("compression_ratio_threshold")),
+        "no_speech_threshold": _optional_float(settings.get("no_speech_threshold")),
+        "log_prob_threshold": _optional_float(settings.get("log_prob_threshold")),
     }
+
+
+def segment_time_bounds(segment: Any) -> tuple[float, float]:
+    """Prefer word-level first/last times when available."""
+    start = float(getattr(segment, "start", 0.0) or 0.0)
+    end = float(getattr(segment, "end", start) or start)
+    words = getattr(segment, "words", None) or None
+    if not words:
+        return start, end
+    word_starts: list[float] = []
+    word_ends: list[float] = []
+    for word in words:
+        ws = getattr(word, "start", None)
+        we = getattr(word, "end", None)
+        if ws is not None:
+            word_starts.append(float(ws))
+        if we is not None:
+            word_ends.append(float(we))
+    if word_starts:
+        start = min(word_starts)
+    if word_ends:
+        end = max(word_ends)
+    if end < start:
+        end = start
+    return start, end
 
 
 def resolve_prompt_for_track(
@@ -330,6 +391,11 @@ class WhisperBackend(Protocol):
         vad_threshold: float = 0.5,
         initial_prompt: str | None = None,
         condition_on_previous_text: bool = True,
+        word_timestamps: bool = False,
+        hallucination_silence_threshold: float | None = None,
+        compression_ratio_threshold: float | None = None,
+        no_speech_threshold: float | None = None,
+        log_prob_threshold: float | None = None,
         on_segment: Callable[[float], None] | None = None,
     ) -> list[dict[str, Any]]:
         ...
@@ -350,10 +416,17 @@ class StubWhisper:
         vad_threshold: float = 0.5,
         initial_prompt: str | None = None,
         condition_on_previous_text: bool = True,
+        word_timestamps: bool = False,
+        hallucination_silence_threshold: float | None = None,
+        compression_ratio_threshold: float | None = None,
+        no_speech_threshold: float | None = None,
+        log_prob_threshold: float | None = None,
         on_segment: Callable[[float], None] | None = None,
     ) -> list[dict[str, Any]]:
         del language, wav_path, vad_filter, vad_threshold, initial_prompt
-        del condition_on_previous_text
+        del condition_on_previous_text, word_timestamps
+        del hallucination_silence_threshold, compression_ratio_threshold
+        del no_speech_threshold, log_prob_threshold
         results = [
             {
                 "start_sec": 0.0,
@@ -406,6 +479,11 @@ class FasterWhisperBackend:
         vad_threshold: float = 0.5,
         initial_prompt: str | None = None,
         condition_on_previous_text: bool = True,
+        word_timestamps: bool = False,
+        hallucination_silence_threshold: float | None = None,
+        compression_ratio_threshold: float | None = None,
+        no_speech_threshold: float | None = None,
+        log_prob_threshold: float | None = None,
         on_segment: Callable[[float], None] | None = None,
     ) -> list[dict[str, Any]]:
         options = build_transcribe_kwargs(
@@ -414,12 +492,17 @@ class FasterWhisperBackend:
             vad_threshold=vad_threshold,
             initial_prompt=initial_prompt,
             condition_on_previous_text=condition_on_previous_text,
+            word_timestamps=word_timestamps,
+            hallucination_silence_threshold=hallucination_silence_threshold,
+            compression_ratio_threshold=compression_ratio_threshold,
+            no_speech_threshold=no_speech_threshold,
+            log_prob_threshold=log_prob_threshold,
         )
         segments, _info = self._model.transcribe(wav_path, **options)
         results: list[dict[str, Any]] = []
         last_emit = 0.0
         for segment in segments:
-            end_sec = float(segment.end)
+            start_sec, end_sec = segment_time_bounds(segment)
             if on_segment is not None and (end_sec - last_emit) >= 2.0:
                 on_segment(end_sec)
                 last_emit = end_sec
@@ -428,7 +511,7 @@ class FasterWhisperBackend:
                 continue
             results.append(
                 {
-                    "start_sec": float(segment.start),
+                    "start_sec": start_sec,
                     "end_sec": end_sec,
                     "text": text,
                 }
@@ -465,6 +548,51 @@ def create_whisper_backend(
     model_name = str(settings.get("model") or "base")
     model_path = settings.get("model_path")
     device, compute_type, fallback = resolve_device_and_compute(settings)
+
+    # Cohere Transcribe 2（実験オプション）
+    from .cohere_runner import CohereBackend, is_cohere_model
+
+    if is_cohere_model(model_name):
+        try:
+            _emit("info", "cohere_model_load_start", model=model_name, device=device)
+            backend = CohereBackend(
+                model_id=model_name,
+                model_path=str(model_path) if model_path else None,
+                device=device,
+            )
+            _emit(
+                "info",
+                "cohere_model_load_end",
+                model=model_name,
+                device=backend.device,
+                compute_type=backend.compute_type,
+            )
+            return backend, {
+                "backend": "CohereBackend",
+                "stub_reason": None,
+                "device": backend.device,
+                "compute_type": backend.compute_type,
+                "device_fallback": fallback or (device == "cuda" and backend.device != "cuda"),
+                "device_fallback_reason": (
+                    "CUDA 指定だが torch.cuda 不可のため CPU"
+                    if device == "cuda" and backend.device != "cuda"
+                    else None
+                ),
+                "cuda_runtime": None,
+                "cuda_compute_types": [],
+            }
+        except Exception as cohere_error:  # noqa: BLE001
+            reason = f"Cohere 初期化失敗: {cohere_error}"
+            _emit("warn", "cohere_model_load_failed", error=str(cohere_error))
+            return StubWhisper(reason), {
+                "backend": "StubWhisper",
+                "stub_reason": reason,
+                "device": "cpu",
+                "compute_type": "float32",
+                "device_fallback": True,
+                "device_fallback_reason": str(cohere_error),
+            }
+
     runtime = cuda_runtime_detail()
     _emit(
         "info",

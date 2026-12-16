@@ -17,12 +17,18 @@ def filter_crosstalk_transcripts(
     track_metrics: Mapping[int, Sequence[Mapping[str, float]]],
     *,
     min_overlap_sec: float = 0.15,
+    min_db_gap: float = 8.0,
 ) -> list[dict[str, Any]]:
-    """Keep the louder track when two tracks' segments overlap in time."""
+    """Keep louder track on overlap only when level gap is clearly bleed.
+
+    Simultaneous real speech often differs by only a few dB; requiring
+    ``min_db_gap`` avoids dropping the quieter speaker's real lines.
+    """
     items = [dict(item) for item in transcripts]
     if len({int(item.get("track", -1)) for item in items}) < 2:
         return items
 
+    gap = max(0.0, float(min_db_gap))
     drop: set[int] = set()
     count = len(items)
     for i in range(count):
@@ -48,10 +54,11 @@ def filter_crosstalk_transcripts(
             ov_end = min(end_i, end_j)
             level_i = mean_in_range(track_metrics.get(track_i) or [], ov_start, ov_end)
             level_j = mean_in_range(track_metrics.get(track_j) or [], ov_start, ov_end)
-            if level_i < level_j:
+            # dbfs は大きいほど大きい音。差が gap 未満なら両方残す
+            if level_i + gap <= level_j:
                 drop.add(i)
                 break
-            if level_j < level_i:
+            if level_j + gap <= level_i:
                 drop.add(j)
 
     kept = [item for index, item in enumerate(items) if index not in drop]

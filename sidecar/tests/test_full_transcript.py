@@ -32,6 +32,11 @@ class _FakeBackend:
         vad_threshold: float = 0.5,
         initial_prompt: str | None = None,
         condition_on_previous_text: bool = True,
+        word_timestamps: bool = False,
+        hallucination_silence_threshold=None,
+        compression_ratio_threshold=None,
+        no_speech_threshold=None,
+        log_prob_threshold=None,
         on_segment=None,
     ):
         self.calls.append(wav_path)
@@ -42,6 +47,8 @@ class _FakeBackend:
                 "vad_threshold": vad_threshold,
                 "initial_prompt": initial_prompt,
                 "condition_on_previous_text": condition_on_previous_text,
+                "word_timestamps": word_timestamps,
+                "hallucination_silence_threshold": hallucination_silence_threshold,
             }
         )
         name = Path(wav_path).name
@@ -110,6 +117,8 @@ def test_transcribe_full_reuses_cached_wav(tmp_path, monkeypatch):
 
     assert len(backend.calls) == 2
     assert all(opt["condition_on_previous_text"] is False for opt in backend.options)
+    assert all(opt["word_timestamps"] is True for opt in backend.options)
+    assert all(opt["hallucination_silence_threshold"] == 2.0 for opt in backend.options)
     assert len(result["transcripts"]) == 2
     texts = {item["text"] for item in result["transcripts"]}
     assert texts == {"line-1", "line-2"}

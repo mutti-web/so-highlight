@@ -41,6 +41,8 @@ function createDefaultProfile() {
     reaction_words: defaultReactionWords(),
     crosstalk_filter_enabled: true,
     crosstalk_min_overlap_sec: 0.15,
+    // 同時発話を誤削除しないよう、漏れ声らしい dB 差があるときだけ落とす
+    crosstalk_min_db_gap: 8.0,
     track_initial_prompts: {},
   };
 }
@@ -325,6 +327,7 @@ function validateAndNormalizeProfilePatch(current, patch = {}) {
     ['pad_after_sec', '終了後余白', 0],
     ['transcript_short_penalty_chars', '短文減点文字数', 0],
     ['crosstalk_min_overlap_sec', 'クロストーク最小重なり', 0],
+    ['crosstalk_min_db_gap', 'クロストーク最小音量差', 0],
   ];
   for (const [key, label, min] of numericFields) {
     if (patch[key] != null) {
@@ -559,6 +562,7 @@ function buildSettingsSnapshot(profile, exportConfig, whisperConfig) {
     reaction_words: normalizeReactionWords(profile.reaction_words),
     crosstalk_filter_enabled: profile.crosstalk_filter_enabled !== false,
     crosstalk_min_overlap_sec: profile.crosstalk_min_overlap_sec ?? 0.15,
+    crosstalk_min_db_gap: profile.crosstalk_min_db_gap ?? 8.0,
     track_initial_prompts: normalizeTrackInitialPrompts(profile.track_initial_prompts),
     export: {
       audio_export_mode: exportConfig.audio_export_mode,
@@ -575,6 +579,10 @@ function buildSettingsSnapshot(profile, exportConfig, whisperConfig) {
       compute_type: whisperConfig.compute_type || 'auto',
       vad_filter: whisperConfig.vad_filter !== false,
       vad_threshold: Number(whisperConfig.vad_threshold ?? 0.5),
+      word_timestamps: whisperConfig.word_timestamps !== false,
+      hallucination_silence_threshold: Number(
+        whisperConfig.hallucination_silence_threshold ?? 2.0,
+      ),
       initial_prompt: whisperConfig.initial_prompt == null
         ? ''
         : String(whisperConfig.initial_prompt),

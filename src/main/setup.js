@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
+const { isCohereModel, resolveCohereHfId } = require('./whisper-models');
 
 function modelMarkerPath(modelsDir, modelName = 'base') {
   return path.join(modelsDir, modelName, '.ready');
@@ -147,6 +148,81 @@ print("ready", flush=True)
   }
 }
 
+async function ensureCohereDeps(pythonExecutable) {
+  const check = await runPython(pythonExecutable, [
+    '-c',
+    'import transformers, torch; print("ok")',
+  ]);
+  if (check.code === 0) {
+    return { installed: false };
+  }
+  const pip = await runPython(pythonExecutable, [
+    '-m',
+    'pip',
+    'install',
+    '--user',
+    'transformers>=5.27.0',
+    'torch',
+    'torchaudio',
+    'huggingface_hub',
+  ]);
+  if (pip.code !== 0) {
+    const detail = (pip.stderr || pip.stdout || '').trim();
+    throw new Error(
+      [
+        'Cohere Transcribe 用の Python 依存の導入に失敗しました。',
+        "python -m pip install 'transformers>=5.27.0' torch torchaudio huggingface_hub",
+        '',
+        detail || 'pip install failed',
+      ].join('\n'),
+    );
+  }
+  const recheck = await runPython(pythonExecutable, [
+    '-c',
+    'import transformers, torch; print("ok")',
+  ]);
+  if (recheck.code !== 0) {
+    throw new Error((recheck.stderr || recheck.stdout || 'transformers / torch が使えません').trim());
+  }
+  return { installed: true };
+}
+
+async function downloadCohereModel(pythonExecutable, modelName, modelDir) {
+  const hfId = resolveCohereHfId(modelName);
+  const script = `
+from pathlib import Path
+import sys
+hf_id = sys.argv[1]
+out = Path(sys.argv[2])
+out.mkdir(parents=True, exist_ok=True)
+marker = out / ".ready"
+try:
+    from huggingface_hub import snapshot_download
+    snapshot_download(repo_id=hf_id, local_dir=str(out), local_dir_use_symlinks=False)
+except Exception as error:
+    marker.write_text("error: " + str(error) + "\\n", encoding="utf-8")
+    print("install-failed", flush=True)
+    raise SystemExit(1)
+marker.write_text("ok\\n", encoding="utf-8")
+print("ready", flush=True)
+`;
+  const result = await runPython(pythonExecutable, [
+    '-c',
+    script,
+    hfId,
+    modelDir,
+  ]);
+  if (result.code !== 0) {
+    const status = readMarkerStatus(path.dirname(modelDir), path.basename(modelDir));
+    throw new Error(
+      status.detail
+      || result.stderr.trim()
+      || result.stdout.trim()
+      || 'Cohere モデル導入に失敗しました',
+    );
+  }
+}
+
 async function installWhisperModel({
   modelsDir,
   modelName = 'base',
@@ -157,10 +233,15 @@ async function installWhisperModel({
     return markWhisperModelReady(modelsDir, modelName);
   }
 
-  await ensureFasterWhisper(pythonExecutable);
-
   const modelDir = path.join(modelsDir, modelName);
-  await downloadWhisperModel(pythonExecutable, modelName, modelDir);
+
+  if (isCohereModel(modelName)) {
+    await ensureCohereDeps(pythonExecutable);
+    await downloadCohereModel(pythonExecutable, modelName, modelDir);
+  } else {
+    await ensureFasterWhisper(pythonExecutable);
+    await downloadWhisperModel(pythonExecutable, modelName, modelDir);
+  }
 
   if (!isWhisperModelReady(modelsDir, modelName)) {
     const status = readMarkerStatus(modelsDir, modelName);

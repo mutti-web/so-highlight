@@ -722,7 +722,7 @@ function registerIpc() {
         const current = config.whisper.model;
         if (!isSelectableModel(model) && model !== current) {
           throw new Error(
-            'モデルは large-v3-turbo / large-v3 / base / tiny から選んでください',
+            'モデルは large-v3-turbo / large-v3 / base / tiny / cohere-transcribe-2.0(-nano) から選んでください',
           );
         }
         config.whisper.model = model;
@@ -756,6 +756,19 @@ function registerIpc() {
           throw new Error('VAD閾値は 0〜1 で指定してください');
         }
         config.whisper.vad_threshold = threshold;
+      }
+      if (payload.word_timestamps != null) {
+        config.whisper.word_timestamps = payload.word_timestamps === true
+          || payload.word_timestamps === 'true'
+          || payload.word_timestamps === 1
+          || payload.word_timestamps === '1';
+      }
+      if (payload.hallucination_silence_threshold != null) {
+        const hallu = Number(payload.hallucination_silence_threshold);
+        if (!Number.isFinite(hallu) || hallu < 0 || hallu > 30) {
+          throw new Error('幻覚抑制（無音秒）は 0〜30 で指定してください');
+        }
+        config.whisper.hallucination_silence_threshold = hallu;
       }
       if (payload.initial_prompt != null) {
         const prompt = String(payload.initial_prompt);

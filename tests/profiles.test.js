@@ -52,6 +52,9 @@ test('builds settings snapshot from profile and app config', () => {
   assert.equal(snapshot.whisper.device, 'auto');
   assert.equal(snapshot.track_initial_prompts[2] || snapshot.track_initial_prompts['2'], '配信者');
   assert.equal(snapshot.crosstalk_filter_enabled, true);
+  assert.equal(snapshot.crosstalk_min_db_gap, 8.0);
+  assert.equal(snapshot.whisper.word_timestamps, true);
+  assert.equal(snapshot.whisper.hallucination_silence_threshold, 2.0);
   assert.equal(snapshot.export.audio_export_mode, 'copy_all');
   assert.equal(snapshot.auto_select_top_n, 10);
   assert.equal(snapshot.score_lexicon_weight, 0.30);

@@ -28,6 +28,18 @@ try {
   run(['-m', 'pip', 'install', '-U', 'pip']);
   run(['-m', 'pip', 'install', 'faster-whisper>=1.0.0']);
   run(['-c', 'import faster_whisper; print("faster-whisper OK")']);
+  // Cohere Transcribe 2（実験オプション）。失敗しても Whisper は使える。
+  console.log(`> ${python} -m pip install transformers>=5.27.0 torch torchaudio huggingface_hub`);
+  const coherePip = spawnSync(
+    python,
+    ['-m', 'pip', 'install', 'transformers>=5.27.0', 'torch', 'torchaudio', 'huggingface_hub'],
+    { stdio: 'inherit', windowsHide: true },
+  );
+  if (coherePip.status === 0) {
+    run(['-c', 'import transformers, torch; print("cohere deps OK")']);
+  } else {
+    console.warn('\nCohere 用依存の導入に失敗（Whisper は利用可）。後でモデル導入時に再試行されます。');
+  }
   console.log('\n完了。アプリを起動し直してください。');
   console.log(`必要なら: setx SO_HIGHLIGHT_PYTHON "${python}"`);
 } catch (error) {

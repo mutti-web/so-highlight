@@ -13,12 +13,16 @@ def test_build_transcribe_kwargs_includes_vad_and_prompt():
         vad_threshold=0.4,
         initial_prompt="  ゲーム実況  ",
         condition_on_previous_text=False,
+        word_timestamps=True,
+        hallucination_silence_threshold=2.0,
     )
     assert kwargs["language"] == "ja"
     assert kwargs["vad_filter"] is True
     assert kwargs["vad_parameters"] == {"threshold": 0.4}
     assert kwargs["initial_prompt"] == "ゲーム実況"
     assert kwargs["condition_on_previous_text"] is False
+    assert kwargs["word_timestamps"] is True
+    assert kwargs["hallucination_silence_threshold"] == 2.0
 
 
 def test_build_transcribe_kwargs_skips_empty_prompt_and_vad_off():
@@ -27,6 +31,8 @@ def test_build_transcribe_kwargs_skips_empty_prompt_and_vad_off():
     assert "vad_parameters" not in kwargs
     assert "initial_prompt" not in kwargs
     assert kwargs["condition_on_previous_text"] is True
+    assert kwargs["word_timestamps"] is False
+    assert "hallucination_silence_threshold" not in kwargs
 
 
 def test_transcribe_options_from_settings_for_backend():
@@ -44,6 +50,11 @@ def test_transcribe_options_from_settings_for_backend():
         "vad_threshold": 0.6,
         "initial_prompt": "あ",
         "condition_on_previous_text": True,
+        "word_timestamps": False,
+        "hallucination_silence_threshold": None,
+        "compression_ratio_threshold": None,
+        "no_speech_threshold": None,
+        "log_prob_threshold": None,
     }
     assert "vad_parameters" not in opts
 
@@ -51,6 +62,28 @@ def test_transcribe_options_from_settings_for_backend():
 def test_transcribe_options_from_settings_respects_condition_flag():
     opts = transcribe_options_from_settings({"condition_on_previous_text": False})
     assert opts["condition_on_previous_text"] is False
+
+
+def test_transcribe_options_word_timestamps_default_hallu():
+    opts = transcribe_options_from_settings({"word_timestamps": True})
+    assert opts["word_timestamps"] is True
+    assert opts["hallucination_silence_threshold"] == 2.0
+
+
+def test_segment_time_bounds_prefers_words():
+    from types import SimpleNamespace
+
+    from so_highlight_sidecar.whisper_runner import segment_time_bounds
+
+    segment = SimpleNamespace(
+        start=1.0,
+        end=5.0,
+        words=[
+            SimpleNamespace(start=1.2, end=1.5),
+            SimpleNamespace(start=1.6, end=2.1),
+        ],
+    )
+    assert segment_time_bounds(segment) == (1.2, 2.1)
 
 
 def test_resolve_prompt_for_track_prefers_track_then_shared():

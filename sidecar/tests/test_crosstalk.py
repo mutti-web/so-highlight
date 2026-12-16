@@ -39,3 +39,35 @@ def test_filter_keeps_non_overlapping():
     }
     kept = filter_crosstalk_transcripts(transcripts, track_metrics, min_overlap_sec=0.15)
     assert len(kept) == 2
+
+
+def test_filter_keeps_close_levels_as_simultaneous_speech():
+    """同時発話は数 dB 差でも両方残す（漏れ声だけ落とす）。"""
+    transcripts = [
+        {"track": 2, "label": "A", "start_sec": 1.0, "end_sec": 2.0, "text": "本声"},
+        {"track": 3, "label": "B", "start_sec": 1.1, "end_sec": 1.9, "text": "相槌"},
+    ]
+    track_metrics = {
+        2: _metrics(-10.0),
+        3: _metrics(-14.0),  # 4dB 差 < 既定 8dB
+    }
+    kept = filter_crosstalk_transcripts(
+        transcripts, track_metrics, min_overlap_sec=0.15, min_db_gap=8.0
+    )
+    assert len(kept) == 2
+
+
+def test_filter_drops_when_db_gap_is_large():
+    transcripts = [
+        {"track": 2, "label": "A", "start_sec": 1.0, "end_sec": 2.0, "text": "本声"},
+        {"track": 3, "label": "B", "start_sec": 1.1, "end_sec": 1.9, "text": "漏れ"},
+    ]
+    track_metrics = {
+        2: _metrics(-10.0),
+        3: _metrics(-30.0),
+    }
+    kept = filter_crosstalk_transcripts(
+        transcripts, track_metrics, min_overlap_sec=0.15, min_db_gap=8.0
+    )
+    assert len(kept) == 1
+    assert kept[0]["text"] == "本声"

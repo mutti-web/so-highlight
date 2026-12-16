@@ -210,6 +210,11 @@ def _analyze_job_impl(
     labels = settings.get("track_labels") or {}
     crosstalk_enabled = settings.get("crosstalk_filter_enabled", True) is not False
     crosstalk_min_overlap = float(settings.get("crosstalk_min_overlap_sec") or 0.15)
+    crosstalk_min_db_gap = float(
+        settings.get("crosstalk_min_db_gap")
+        if settings.get("crosstalk_min_db_gap") is not None
+        else 8.0
+    )
 
     enriched: list[dict[str, Any]] = []
     track_count = max(1, len(selected_tracks))
@@ -361,6 +366,7 @@ def _analyze_job_impl(
                 transcripts,
                 track_metrics,
                 min_overlap_sec=crosstalk_min_overlap,
+                min_db_gap=crosstalk_min_db_gap,
             )
         next_candidate = dict(candidate)
         next_candidate["transcripts"] = transcripts
@@ -450,6 +456,11 @@ def _transcribe_full_job_impl(
     labels = settings.get("track_labels") or {}
     crosstalk_enabled = settings.get("crosstalk_filter_enabled", True) is not False
     crosstalk_min_overlap = float(settings.get("crosstalk_min_overlap_sec") or 0.15)
+    crosstalk_min_db_gap = float(
+        settings.get("crosstalk_min_db_gap")
+        if settings.get("crosstalk_min_db_gap") is not None
+        else 8.0
+    )
 
     _log(
         on_log,
@@ -513,10 +524,16 @@ def _transcribe_full_job_impl(
 
     backend, whisper_meta = create_whisper_backend(whisper_settings, on_log=on_log)
     base_opts = transcribe_options_from_settings(whisper_settings)
-    # フル尺は窓またぎの文脈連鎖を切る（時刻圧縮・反復の連鎖を防ぐ）
+    # フル尺: 文脈連鎖オフ + 単語時刻 + 無音幻覚スキップ（設定で明示 False なら尊重）
+    full_word_ts = whisper_settings.get("word_timestamps") is not False
+    full_hallu = base_opts.get("hallucination_silence_threshold")
+    if full_word_ts and full_hallu is None:
+        full_hallu = 2.0
     base_opts = {
         **base_opts,
         "condition_on_previous_text": False,
+        "word_timestamps": full_word_ts,
+        "hallucination_silence_threshold": full_hallu if full_word_ts else None,
     }
     whisper_meta_progress = {
         "whisper_model": str(whisper_settings.get("model") or ""),
@@ -641,6 +658,7 @@ def _transcribe_full_job_impl(
             transcripts,
             track_metrics,
             min_overlap_sec=crosstalk_min_overlap,
+            min_db_gap=crosstalk_min_db_gap,
         )
 
     _report(

@@ -66,6 +66,8 @@ function createDefaultConfig({ outputDir }) {
       compute_type: 'auto',
       vad_filter: true,
       vad_threshold: 0.5,
+      word_timestamps: true,
+      hallucination_silence_threshold: 2.0,
       initial_prompt:
         'ゲーム実況の会話です。感嘆詞：あ、えっ、やばい、マジ、うそ。表記統一：笑、草。',
       api_enabled: false,
