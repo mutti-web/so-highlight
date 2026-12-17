@@ -6,6 +6,11 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from .subtitle_timing import (
+    DEFAULT_MAX_DUR_SEC,
+    DEFAULT_MAX_GAP_SEC,
+    words_to_segments,
+)
 
 COHERE_HF_IDS: dict[str, str] = {
     "cohere-transcribe-2.0-nano": "CohereLabs/cohere-transcribe-2.0-nano",
@@ -27,82 +32,52 @@ def resolve_cohere_hf_id(model_id: str) -> str:
     raise ValueError(f"未知の Cohere モデル: {model_id}")
 
 
-def words_to_segments(
-    chunks: Sequence[Mapping[str, Any]],
-    *,
-    max_gap_sec: float = 0.6,
-    max_dur_sec: float = 6.0,
-) -> list[dict[str, Any]]:
-    """Group timed tokens/words into subtitle-sized segments."""
-    results: list[dict[str, Any]] = []
-    buf_text: list[str] = []
-    seg_start: float | None = None
-    seg_end: float | None = None
+def patch_cohere_split_words(processor: Any) -> bool:
+    """Fix JA/ZH byte-fallback tokens losing timestamps (transformers#51851).
 
-    def flush() -> None:
-        nonlocal buf_text, seg_start, seg_end
-        text = "".join(buf_text).strip()
-        if text and seg_start is not None and seg_end is not None:
-            results.append(
-                {
-                    "start_sec": float(seg_start),
-                    "end_sec": float(seg_end),
-                    "text": text,
-                }
-            )
-        buf_text = []
-        seg_start = None
-        seg_end = None
+    Returns True if the processor was patched.
+    """
+    if getattr(processor, "_so_highlight_split_patched", False):
+        return False
+    original = getattr(processor, "_split_words", None)
+    if original is None:
+        return False
 
-    for chunk in chunks:
-        text = str(chunk.get("text") or "").strip()
-        if not text:
-            continue
-        ts = chunk.get("timestamp")
-        if isinstance(ts, (list, tuple)) and len(ts) >= 2:
-            start = float(ts[0])
-            end = float(ts[1])
-        else:
-            start = float(chunk.get("start_sec") or 0.0)
-            end = float(chunk.get("end_sec") or start)
-        if end < start:
-            end = start
+    def split_merging_bytes(text: str, no_space: bool):
+        if not no_space:
+            return original(text, no_space)
+        tokenizer = processor.tokenizer
+        words: list[str] = []
+        pending: list[str] = []
+        for piece in tokenizer.tokenize(text):
+            pending.append(piece)
+            word = tokenizer.convert_tokens_to_string(pending)
+            # 不完全な UTF-8 バイト列は � か空になるので次の piece を待つ
+            if "�" in word or (word == "" and len(pending) < 4):
+                continue
+            words.append(word)
+            pending = []
+        if pending:
+            words.append(tokenizer.convert_tokens_to_string(pending))
+        return words
 
-        if seg_start is None:
-            seg_start = start
-            seg_end = end
-            buf_text = [text]
-            continue
-
-        gap = start - float(seg_end or start)
-        dur = end - float(seg_start)
-        # 日本語はトークンが短いので空白なし連結。ラテンはスペース。
-        joiner = "" if _looks_cjk(text) or (buf_text and _looks_cjk(buf_text[-1])) else " "
-        if gap > max_gap_sec or dur > max_dur_sec:
-            flush()
-            seg_start = start
-            seg_end = end
-            buf_text = [text]
-        else:
-            if joiner and buf_text:
-                buf_text.append(joiner)
-            buf_text.append(text)
-            seg_end = end
-
-    flush()
-    return results
+    processor._split_words = split_merging_bytes  # type: ignore[method-assign]
+    processor._so_highlight_split_patched = True
+    return True
 
 
-def _looks_cjk(text: str) -> bool:
-    for char in text:
-        code = ord(char)
-        if (
-            0x3040 <= code <= 0x30FF
-            or 0x3400 <= code <= 0x9FFF
-            or 0xF900 <= code <= 0xFAFF
-        ):
-            return True
-    return False
+def extract_timed_chunks(timestamps: Any) -> list[dict[str, Any]]:
+    """Flatten align_word_timestamps output into a single timed-chunk list."""
+    chunks: list[dict[str, Any]] = []
+    if timestamps is None:
+        return chunks
+    items = timestamps if isinstance(timestamps, list) else [timestamps]
+    for item in items:
+        if isinstance(item, dict) and "chunks" in item:
+            chunks.extend(list(item.get("chunks") or []))
+        elif isinstance(item, list):
+            chunks.extend(item)
+    return chunks
 
 
 class CohereBackend:
@@ -114,6 +89,8 @@ class CohereBackend:
         model_path: str | None = None,
         *,
         device: str = "cpu",
+        max_gap_sec: float = DEFAULT_MAX_GAP_SEC,
+        max_dur_sec: float = DEFAULT_MAX_DUR_SEC,
     ):
         try:
             import torch  # type: ignore
@@ -127,8 +104,9 @@ class CohereBackend:
         self.model_id = str(model_id)
         self.hf_id = resolve_cohere_hf_id(self.model_id)
         self.device = "cuda" if str(device).lower().startswith("cuda") and torch.cuda.is_available() else "cpu"
+        self.max_gap_sec = float(max_gap_sec)
+        self.max_dur_sec = float(max_dur_sec)
         load_id = str(model_path) if model_path and Path(model_path).exists() else self.hf_id
-        # ローカル dir に snapshot がある場合はそれを優先
         if model_path:
             root = Path(model_path)
             if root.is_dir() and any(root.iterdir()):
@@ -137,6 +115,7 @@ class CohereBackend:
         dtype = torch.float16 if self.device == "cuda" else torch.float32
         self._torch = torch
         self._processor = AutoProcessor.from_pretrained(load_id)
+        patch_cohere_split_words(self._processor)
         self._model = AutoModelForSpeechSeq2Seq.from_pretrained(
             load_id,
             torch_dtype=dtype,
@@ -162,7 +141,6 @@ class CohereBackend:
         log_prob_threshold: float | None = None,
         on_segment: Callable[[float], None] | None = None,
     ) -> list[dict[str, Any]]:
-        # Whisper 専用オプションは無視（シグネチャ互換）
         del (
             vad_filter,
             vad_threshold,
@@ -185,14 +163,18 @@ class CohereBackend:
         inputs = inputs.to(self.device, dtype=self._model.dtype)
 
         with self._torch.inference_mode():
-            outputs = self._model.generate(**inputs, return_alignment_logits=True)
+            # 単語時刻は greedy（1 系列）が前提
+            outputs = self._model.generate(
+                **inputs,
+                return_alignment_logits=True,
+                num_beams=1,
+            )
 
         transcripts = self._processor.decode(
             outputs.sequences,
             skip_special_tokens=True,
             audio_chunk_index=inputs.get("audio_chunk_index"),
         )
-        # decode は list[str] 想定
         if isinstance(transcripts, str):
             transcripts = [transcripts]
 
@@ -204,15 +186,7 @@ class CohereBackend:
             audio_chunk_index=inputs.get("audio_chunk_index"),
         )
 
-        chunks: list[dict[str, Any]] = []
-        if timestamps:
-            first = timestamps[0]
-            if isinstance(first, dict) and "chunks" in first:
-                chunks = list(first.get("chunks") or [])
-            elif isinstance(first, list):
-                chunks = list(first)
-
-        # アライメント失敗時は全文を 0..? に落とさず、テキストのみ短区間で返す
+        chunks = extract_timed_chunks(timestamps)
         if not chunks:
             text = (transcripts[0] if transcripts else "") or ""
             text = str(text).strip()
@@ -223,7 +197,11 @@ class CohereBackend:
                 on_segment(1.0)
             return result
 
-        segments = words_to_segments(chunks)
+        segments = words_to_segments(
+            chunks,
+            max_gap_sec=self.max_gap_sec,
+            max_dur_sec=self.max_dur_sec,
+        )
         last_emit = 0.0
         for item in segments:
             end_sec = float(item["end_sec"])

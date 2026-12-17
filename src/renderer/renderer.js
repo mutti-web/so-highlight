@@ -1883,8 +1883,9 @@ async function renderProfileSettings() {
     ['expected_audio_track_count', '想定トラック本数（空=未設定）', profile.expected_audio_track_count ?? '', 'number'],
     ['crosstalk_filter_enabled', 'クロストーク除外（漏れ声カット）', profile.crosstalk_filter_enabled !== false, 'checkbox'],
     ['crosstalk_min_overlap_sec', 'クロストーク最小重なり (秒)', profile.crosstalk_min_overlap_sec ?? 0.15, 'number'],
-    ['crosstalk_min_db_gap', 'クロストーク最小音量差 (dB)', profile.crosstalk_min_db_gap ?? 8.0, 'number'],
+    ['crosstalk_min_db_gap', 'クロストーク最小音量差 (dB・loose時)', profile.crosstalk_min_db_gap ?? 8.0, 'number'],
   ];
+  const crosstalkMode = profile.crosstalk_mode === 'loose' ? 'loose' : 'strict';
 
   const reactionText = (profile.reaction_words || [])
     .map((item) => `${item.pattern}\t${item.weight}`)
@@ -1909,6 +1910,14 @@ async function renderProfileSettings() {
       >
     </label>`;
   }).join('')}
+    <label class="settings-field settings-field--wide">
+      <span>クロストークモード</span>
+      <select data-profile-field="crosstalk_mode">
+        <option value="strict" ${crosstalkMode === 'strict' ? 'selected' : ''}>strict（重なりは大きい方だけ・漏れ向け）</option>
+        <option value="loose" ${crosstalkMode === 'loose' ? 'selected' : ''}>loose（音量差が大きいときだけ落とす）</option>
+      </select>
+    </label>
+    <p class="notice settings-field--wide">strict は同時発話の小さい声も消えます。対談で被りを残したいときは loose。</p>
     <label class="settings-field settings-field--wide">
       <span>リアクション辞書（1行: パターン[TAB]重み）</span>
       <textarea data-profile-field="reaction_words" rows="8">${escapeHtml(reactionText)}</textarea>

@@ -498,24 +498,46 @@ class FasterWhisperBackend:
             no_speech_threshold=no_speech_threshold,
             log_prob_threshold=log_prob_threshold,
         )
+        from .subtitle_timing import words_to_segments
+
         segments, _info = self._model.transcribe(wav_path, **options)
         results: list[dict[str, Any]] = []
         last_emit = 0.0
         for segment in segments:
-            start_sec, end_sec = segment_time_bounds(segment)
-            if on_segment is not None and (end_sec - last_emit) >= 2.0:
-                on_segment(end_sec)
-                last_emit = end_sec
             text = (segment.text or "").strip()
             if not text:
                 continue
-            results.append(
-                {
-                    "start_sec": start_sec,
-                    "end_sec": end_sec,
-                    "text": text,
-                }
-            )
+            words = getattr(segment, "words", None) or None
+            if word_timestamps and words:
+                chunks = []
+                for word in words:
+                    wtext = (getattr(word, "word", None) or getattr(word, "text", None) or "").strip()
+                    if not wtext:
+                        continue
+                    ws = getattr(word, "start", None)
+                    we = getattr(word, "end", None)
+                    if ws is None or we is None:
+                        continue
+                    chunks.append({"text": wtext, "timestamp": (float(ws), float(we))})
+                pieces = words_to_segments(chunks) if chunks else []
+                if not pieces:
+                    start_sec, end_sec = segment_time_bounds(segment)
+                    pieces = [{"start_sec": start_sec, "end_sec": end_sec, "text": text}]
+            else:
+                start_sec, end_sec = segment_time_bounds(segment)
+                pieces = [{"start_sec": start_sec, "end_sec": end_sec, "text": text}]
+            for item in pieces:
+                end_sec = float(item["end_sec"])
+                if on_segment is not None and (end_sec - last_emit) >= 2.0:
+                    on_segment(end_sec)
+                    last_emit = end_sec
+                results.append(
+                    {
+                        "start_sec": float(item["start_sec"]),
+                        "end_sec": end_sec,
+                        "text": item["text"],
+                    }
+                )
         if on_segment is not None and results:
             on_segment(float(results[-1]["end_sec"]))
         return results

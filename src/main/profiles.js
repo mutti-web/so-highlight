@@ -40,8 +40,9 @@ function createDefaultProfile() {
     score_gap_lookback_sec: 1.5,
     reaction_words: defaultReactionWords(),
     crosstalk_filter_enabled: true,
+    // strict: 重なりは常に大きい方だけ / loose: min_db_gap 以上の差があるときだけ
+    crosstalk_mode: 'strict',
     crosstalk_min_overlap_sec: 0.15,
-    // 同時発話を誤削除しないよう、漏れ声らしい dB 差があるときだけ落とす
     crosstalk_min_db_gap: 8.0,
     track_initial_prompts: {},
   };
@@ -346,6 +347,14 @@ function validateAndNormalizeProfilePatch(current, patch = {}) {
       || patch.crosstalk_filter_enabled === '1';
   }
 
+  if (patch.crosstalk_mode != null) {
+    const mode = String(patch.crosstalk_mode).trim().toLowerCase();
+    if (mode !== 'strict' && mode !== 'loose') {
+      throw new Error('クロストークモードは strict / loose のいずれかにしてください');
+    }
+    next.crosstalk_mode = mode;
+  }
+
   if (patch.candidate_display_limit != null) {
     const limit = requireNumber(patch.candidate_display_limit, '表示上限');
     if (!Number.isInteger(limit) || limit < 1) {
@@ -561,6 +570,7 @@ function buildSettingsSnapshot(profile, exportConfig, whisperConfig) {
     score_gap_lookback_sec: profile.score_gap_lookback_sec ?? 1.5,
     reaction_words: normalizeReactionWords(profile.reaction_words),
     crosstalk_filter_enabled: profile.crosstalk_filter_enabled !== false,
+    crosstalk_mode: profile.crosstalk_mode === 'loose' ? 'loose' : 'strict',
     crosstalk_min_overlap_sec: profile.crosstalk_min_overlap_sec ?? 0.15,
     crosstalk_min_db_gap: profile.crosstalk_min_db_gap ?? 8.0,
     track_initial_prompts: normalizeTrackInitialPrompts(profile.track_initial_prompts),

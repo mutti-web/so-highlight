@@ -13,7 +13,7 @@ from .analyze import (
     score_candidates,
     wav_frame_metrics,
 )
-from .crosstalk import filter_crosstalk_transcripts
+from .crosstalk import filter_crosstalk_transcripts, resolve_crosstalk_db_gap
 from .media import cut_audio_segment, extract_audio_track, wav_duration_sec
 from .whisper_runner import (
     create_whisper_backend,
@@ -210,10 +210,10 @@ def _analyze_job_impl(
     labels = settings.get("track_labels") or {}
     crosstalk_enabled = settings.get("crosstalk_filter_enabled", True) is not False
     crosstalk_min_overlap = float(settings.get("crosstalk_min_overlap_sec") or 0.15)
-    crosstalk_min_db_gap = float(
-        settings.get("crosstalk_min_db_gap")
-        if settings.get("crosstalk_min_db_gap") is not None
-        else 8.0
+    crosstalk_mode = str(settings.get("crosstalk_mode") or "strict")
+    crosstalk_min_db_gap = resolve_crosstalk_db_gap(
+        crosstalk_mode,
+        settings.get("crosstalk_min_db_gap"),
     )
 
     enriched: list[dict[str, Any]] = []
@@ -367,6 +367,7 @@ def _analyze_job_impl(
                 track_metrics,
                 min_overlap_sec=crosstalk_min_overlap,
                 min_db_gap=crosstalk_min_db_gap,
+                mode=crosstalk_mode,
             )
         next_candidate = dict(candidate)
         next_candidate["transcripts"] = transcripts
@@ -456,10 +457,10 @@ def _transcribe_full_job_impl(
     labels = settings.get("track_labels") or {}
     crosstalk_enabled = settings.get("crosstalk_filter_enabled", True) is not False
     crosstalk_min_overlap = float(settings.get("crosstalk_min_overlap_sec") or 0.15)
-    crosstalk_min_db_gap = float(
-        settings.get("crosstalk_min_db_gap")
-        if settings.get("crosstalk_min_db_gap") is not None
-        else 8.0
+    crosstalk_mode = str(settings.get("crosstalk_mode") or "strict")
+    crosstalk_min_db_gap = resolve_crosstalk_db_gap(
+        crosstalk_mode,
+        settings.get("crosstalk_min_db_gap"),
     )
 
     _log(
@@ -469,6 +470,8 @@ def _transcribe_full_job_impl(
         duration_sec=duration_sec,
         tracks=selected_tracks,
         whisper_model=str(whisper_settings.get("model") or ""),
+        crosstalk_mode=crosstalk_mode,
+        crosstalk_min_db_gap=crosstalk_min_db_gap,
     )
 
     track_total = max(1, len(selected_tracks))
@@ -659,6 +662,7 @@ def _transcribe_full_job_impl(
             track_metrics,
             min_overlap_sec=crosstalk_min_overlap,
             min_db_gap=crosstalk_min_db_gap,
+            mode=crosstalk_mode,
         )
 
     _report(
