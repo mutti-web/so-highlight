@@ -2773,7 +2773,7 @@ const wizardState = {
 const WIZARD_TITLES = [
   'ようこそ',
   'ランタイム確認',
-  'Whisper モデル導入',
+  'モデル導入',
   'フォルダ設定',
   '解析トラック（任意）',
   '完了',
@@ -2784,6 +2784,11 @@ const WIZARD_MODELS = [
   { id: 'large-v3-turbo', title: 'Large v3 Turbo', desc: '高精度・GPU向け。容量大。' },
   { id: 'tiny', title: 'Tiny', desc: '動作確認向け。' },
   { id: 'cohere-transcribe-2.0-nano', title: 'Cohere Nano', desc: '実験。時刻付き・別エンジン。' },
+  {
+    id: 'haas-ja-v1.5',
+    title: 'Haas-ja-v1.5 ONNX',
+    desc: '実験。専用 venv（要 Python 3.11/3.12 推奨）。Focus/語彙。初回重い。',
+  },
 ];
 
 function renderWizardDots() {
@@ -2836,8 +2841,9 @@ function renderWizardBody() {
   }
 
   if (wizardState.step === 2) {
+    const selectedIsHaas = String(wizardState.selectedModel || '').startsWith('haas-ja');
     body.innerHTML = `
-      <p>ローカル Whisper モデルを選び、導入します（日本語 <code>ja</code> 固定）。</p>
+      <p>文字起こしモデルを選び、導入します（日本語 <code>ja</code>）。あとから設定でも変更・追加導入できます。</p>
       <div class="wizard__model-cards">
         ${WIZARD_MODELS.map((model) => `
           <button
@@ -2854,7 +2860,9 @@ function renderWizardBody() {
         `).join('')}
       </div>
       <p>状態: ${runtime.whisper_model_ok ? '導入済み' : '未導入'}</p>
-      <p class="notice">モデル導入時、未導入なら <code>faster-whisper</code> を自動で pip 取得します（要ネット）。失敗時は手動で <code>python -m pip install faster-whisper</code> を実行してください。</p>
+      <p class="notice">${selectedIsHaas
+    ? 'Haas は専用 venv に入れます（Cohere 用の Python には触りません）。Python 3.11/3.12 があると確実です。無い場合は検出できた 3.11+ で試します。要ネット・初回は重いです。'
+    : 'Whisper / Cohere 導入時、必要なら依存を自動で pip 取得します（要ネット）。失敗時は手動で <code>python -m pip install faster-whisper</code> 等を実行してください。'}</p>
       <button id="wizard-install-model" type="button" class="btn btn--primary">選択モデルを導入</button>
     `;
     body.querySelectorAll('[data-wizard-model]').forEach((button) => {
@@ -2867,11 +2875,17 @@ function renderWizardBody() {
       });
     });
     document.querySelector('#wizard-install-model').addEventListener('click', async () => {
-      setWizardMessage('モデルを導入しています（初回は faster-whisper の取得に時間がかかることがあります）…');
+      const modelId = wizardState.selectedModel;
+      const haas = String(modelId || '').startsWith('haas-ja');
+      setWizardMessage(
+        haas
+          ? 'Haas ONNX を導入しています（専用 venv・リポジトリ・重み取得。数分かかることがあります）…'
+          : 'モデルを導入しています（初回は依存取得に時間がかかることがあります）…',
+      );
       wizardState.busy = true;
       updateWizardButtons();
       try {
-        await window.soHighlight.updateWhisperSettings({ model: wizardState.selectedModel });
+        await window.soHighlight.updateWhisperSettings({ model: modelId });
         const result = await window.soHighlight.installWhisper();
         await refreshWizardState();
         if (!result?.ok) {
@@ -3011,7 +3025,7 @@ function bindWizard() {
       if (wizardState.step === 1) {
         setWizardMessage('FFmpeg とサイドカーが利用可能になるまで進めません');
       } else if (wizardState.step === 2) {
-        setWizardMessage('先に Whisper モデルを導入してください');
+        setWizardMessage('先にモデルを導入してください');
       } else if (wizardState.step === 3) {
         setWizardMessage('出力フォルダを設定してください');
       }

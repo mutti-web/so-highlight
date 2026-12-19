@@ -236,8 +236,42 @@ function haasVenvPythonPath(venvDir) {
   return path.join(venvDir, 'bin', 'python');
 }
 
+async function probePythonExecutable(cmd, args) {
+  try {
+    const result = await runPython(cmd, args);
+    if (result.code !== 0) {
+      return null;
+    }
+    const exe = String(result.stdout || '').trim().split(/\r?\n/)[0];
+    return exe || null;
+  } catch {
+    return null;
+  }
+}
+
+async function listWindowsPyInstalls() {
+  try {
+    const listed = await runPython('py', ['-0p']);
+    if (listed.code === 0) {
+      return String(listed.stdout || listed.stderr || '').trim();
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    const listed = await runPython('py', ['-0']);
+    if (listed.code === 0) {
+      return String(listed.stdout || listed.stderr || '').trim();
+    }
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
 async function findHaasBootstrapPython() {
-  const tries = process.platform === 'win32'
+  // 推奨: 3.12 / 3.11。無ければ 3.11+（3.14 含む）を専用 venv 用に使う（システム site-packages は汚さない）
+  const preferred = process.platform === 'win32'
     ? [
       { cmd: 'py', args: ['-3.12', '-c', 'import sys; print(sys.executable)'] },
       { cmd: 'py', args: ['-3.11', '-c', 'import sys; print(sys.executable)'] },
@@ -248,25 +282,61 @@ async function findHaasBootstrapPython() {
       { cmd: 'python3.12', args: ['-c', 'import sys; print(sys.executable)'] },
       { cmd: 'python3.11', args: ['-c', 'import sys; print(sys.executable)'] },
     ];
-  for (const item of tries) {
+  for (const item of preferred) {
+    const exe = await probePythonExecutable(item.cmd, item.args);
+    if (exe) {
+      return exe;
+    }
+  }
+
+  const fallbacks = [];
+  if (process.env.SO_HIGHLIGHT_HAAS_BOOTSTRAP_PYTHON) {
+    fallbacks.push(process.env.SO_HIGHLIGHT_HAAS_BOOTSTRAP_PYTHON);
+  }
+  if (process.env.SO_HIGHLIGHT_PYTHON) {
+    fallbacks.push(process.env.SO_HIGHLIGHT_PYTHON);
+  }
+  if (process.platform === 'win32') {
+    fallbacks.push('python', 'py');
+  } else {
+    fallbacks.push('python3', 'python');
+  }
+
+  const versionScript = [
+    'import sys',
+    'print(sys.executable)',
+    'print("%d.%d" % sys.version_info[:2])',
+    'raise SystemExit(0 if sys.version_info >= (3, 11) else 2)',
+  ].join('; ');
+
+  for (const candidate of fallbacks) {
+    const args = candidate === 'py'
+      ? ['-c', versionScript]
+      : ['-c', versionScript];
     try {
-      const result = await runPython(item.cmd, item.args);
+      const result = await runPython(candidate, args);
       if (result.code === 0) {
-        const exe = String(result.stdout || '').trim().split(/\r?\n/)[0];
+        const lines = String(result.stdout || '').trim().split(/\r?\n/);
+        const exe = lines[0];
         if (exe) {
           return exe;
         }
       }
     } catch {
-      // コマンド未検出など — 次候補へ
+      // next
     }
   }
+
+  const detected = process.platform === 'win32' ? await listWindowsPyInstalls() : '';
   throw new Error(
     [
-      'Haas ONNX 用に Python 3.11 または 3.12 が必要です（専用 venv の作成元）。',
-      'Cohere 用の Python 3.14 はそのまま残し、3.12 を別途インストールしてください。',
-      'Windows 例: https://www.python.org/downloads/ で 3.12 を入れ、`py -3.12` が通ることを確認。',
-    ].join('\n'),
+      'Haas ONNX 用の Python（3.11 以上）が見つかりません（専用 venv の作成元）。',
+      '`py -3.12` が "No suitable Python runtime found" のときは、3.12 が入っていません。',
+      'Cohere 用の 3.14 はそのまま残し、Python 3.12 を追加インストールしてください。',
+      'https://www.python.org/downloads/ （インストール時に py launcher を有効に）',
+      '確認: py -0p',
+      detected ? `\n検出された環境:\n${detected}` : '',
+    ].filter(Boolean).join('\n'),
   );
 }
 

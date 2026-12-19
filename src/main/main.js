@@ -1112,7 +1112,7 @@ function registerIpc() {
     if (!runtime.whisper_model_ok) {
       return {
         ok: false,
-        message: 'Whisper モデルを先に導入してください',
+        message: 'モデルを先に導入してください',
         runtime,
       };
     }
