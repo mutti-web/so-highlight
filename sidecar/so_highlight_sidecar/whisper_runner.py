@@ -589,27 +589,16 @@ def create_whisper_backend(
     from .haas_runner import HaasBackend, is_haas_model
 
     if is_haas_model(model_name):
-        # NeMo 直結はシステム Python 汚染リスクあり。ONNX 再有効化までスタブ。
-        # 環境変数 SO_HIGHLIGHT_HAAS_ENABLE=1 は開発用の明示オプトインのみ。
-        haas_enabled = os.environ.get("SO_HIGHLIGHT_HAAS_ENABLE") == "1"
-        if not haas_enabled:
-            reason = (
-                "Haas は一時無効（ONNX+専用venv 実装待ち）。"
-                "Cohere / Whisper に切り替えてください。"
-            )
-            _emit("warn", "haas_disabled", model=model_name)
-            return StubWhisper(reason), {
-                "backend": "StubWhisper",
-                "stub_reason": reason,
-                "device": "cpu",
-                "compute_type": "float32",
-                "device_fallback": True,
-                "device_fallback_reason": reason,
-            }
         try:
             device_pref = str(settings.get("device") or "auto").lower()
             haas_device = "auto" if device_pref in {"", "auto"} else device
-            _emit("info", "haas_model_load_start", model=model_name, device=haas_device)
+            _emit(
+                "info",
+                "haas_model_load_start",
+                model=model_name,
+                device=haas_device,
+                haas_python=settings.get("haas_python"),
+            )
             haas_mode = settings.get("haas_mode")
             backend = HaasBackend(
                 model_id=model_name,
@@ -617,6 +606,8 @@ def create_whisper_backend(
                 device=haas_device,
                 vocabulary=settings.get("haas_vocabulary"),
                 mode=None if haas_mode in (None, "", "default") else str(haas_mode),
+                haas_python=settings.get("haas_python"),
+                haas_repo=settings.get("haas_repo"),
             )
             _emit(
                 "info",

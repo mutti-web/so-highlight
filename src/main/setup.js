@@ -229,52 +229,157 @@ print("ready", flush=True)
   }
 }
 
-async function ensureHaasDeps(pythonExecutable) {
-  const version = await runPython(pythonExecutable, [
-    '-c',
-    'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)',
-  ]);
-  if (version.code !== 0) {
-    throw new Error('Haas-ja-v1.5 には Python 3.11 以上が必要です。');
+function haasVenvPythonPath(venvDir) {
+  if (process.platform === 'win32') {
+    return path.join(venvDir, 'Scripts', 'python.exe');
   }
-  const check = await runPython(pythonExecutable, [
+  return path.join(venvDir, 'bin', 'python');
+}
+
+async function findHaasBootstrapPython() {
+  const tries = process.platform === 'win32'
+    ? [
+      { cmd: 'py', args: ['-3.12', '-c', 'import sys; print(sys.executable)'] },
+      { cmd: 'py', args: ['-3.11', '-c', 'import sys; print(sys.executable)'] },
+      { cmd: 'python3.12', args: ['-c', 'import sys; print(sys.executable)'] },
+      { cmd: 'python3.11', args: ['-c', 'import sys; print(sys.executable)'] },
+    ]
+    : [
+      { cmd: 'python3.12', args: ['-c', 'import sys; print(sys.executable)'] },
+      { cmd: 'python3.11', args: ['-c', 'import sys; print(sys.executable)'] },
+    ];
+  for (const item of tries) {
+    try {
+      const result = await runPython(item.cmd, item.args);
+      if (result.code === 0) {
+        const exe = String(result.stdout || '').trim().split(/\r?\n/)[0];
+        if (exe) {
+          return exe;
+        }
+      }
+    } catch {
+      // コマンド未検出など — 次候補へ
+    }
+  }
+  throw new Error(
+    [
+      'Haas ONNX 用に Python 3.11 または 3.12 が必要です（専用 venv の作成元）。',
+      'Cohere 用の Python 3.14 はそのまま残し、3.12 を別途インストールしてください。',
+      'Windows 例: https://www.python.org/downloads/ で 3.12 を入れ、`py -3.12` が通ることを確認。',
+    ].join('\n'),
+  );
+}
+
+async function ensureHaasVenv(venvDir) {
+  fs.mkdirSync(venvDir, { recursive: true });
+  const venvPython = haasVenvPythonPath(venvDir);
+  if (!fs.existsSync(venvPython)) {
+    const bootstrap = await findHaasBootstrapPython();
+    const created = await runPython(bootstrap, ['-m', 'venv', venvDir]);
+    if (created.code !== 0) {
+      throw new Error(
+        `Haas 専用 venv の作成に失敗しました。\n${(created.stderr || created.stdout || '').trim()}`,
+      );
+    }
+  }
+  if (!fs.existsSync(venvPython)) {
+    throw new Error(`Haas venv の Python が見つかりません: ${venvPython}`);
+  }
+
+  const check = await runPython(venvPython, [
     '-c',
-    'import haas_asr; print("ok")',
+    'import onnxruntime, numpy, soundfile, huggingface_hub; print("ok")',
   ]);
   if (check.code === 0) {
-    return { installed: false };
+    return { python: venvPython, installed: false };
   }
-  const pip = await runPython(pythonExecutable, [
-    '-m',
-    'pip',
-    'install',
-    '--user',
+
+  const upgrade = await runPython(venvPython, ['-m', 'pip', 'install', '-U', 'pip']);
+  if (upgrade.code !== 0) {
+    throw new Error(`pip 更新失敗:\n${(upgrade.stderr || upgrade.stdout || '').trim()}`);
+  }
+
+  const packages = [
+    'numpy',
+    'soundfile',
     'huggingface_hub',
-    'haas-asr @ git+https://github.com/third-intelligence/Haas-ASR.git',
+  ];
+  // Windows は DirectML を優先（失敗したら cpu 版へ）
+  if (process.platform === 'win32') {
+    const dml = await runPython(venvPython, [
+      '-m', 'pip', 'install', 'onnxruntime-directml', ...packages,
+    ]);
+    if (dml.code !== 0) {
+      const cpu = await runPython(venvPython, [
+        '-m', 'pip', 'install', 'onnxruntime', ...packages,
+      ]);
+      if (cpu.code !== 0) {
+        throw new Error(
+          [
+            'Haas 専用 venv への依存導入に失敗しました（システム Python には入れていません）。',
+            (cpu.stderr || cpu.stdout || dml.stderr || '').trim(),
+          ].join('\n'),
+        );
+      }
+    }
+  } else {
+    const cpu = await runPython(venvPython, [
+      '-m', 'pip', 'install', 'onnxruntime', ...packages,
+    ]);
+    if (cpu.code !== 0) {
+      throw new Error(
+        [
+          'Haas 専用 venv への依存導入に失敗しました。',
+          (cpu.stderr || cpu.stdout || '').trim(),
+        ].join('\n'),
+      );
+    }
+  }
+
+  const recheck = await runPython(venvPython, [
+    '-c',
+    'import onnxruntime, numpy, soundfile, huggingface_hub; print("ok")',
   ]);
-  if (pip.code !== 0) {
-    const detail = (pip.stderr || pip.stdout || '').trim();
+  if (recheck.code !== 0) {
+    throw new Error((recheck.stderr || recheck.stdout || 'Haas venv 依存が使えません').trim());
+  }
+  return { python: venvPython, installed: true };
+}
+
+async function ensureHaasRepo(repoDir) {
+  fs.mkdirSync(path.dirname(repoDir), { recursive: true });
+  if (fs.existsSync(path.join(repoDir, 'ondevice'))) {
+    return { path: repoDir, cloned: false };
+  }
+  if (fs.existsSync(repoDir)) {
+    fs.rmSync(repoDir, { recursive: true, force: true });
+  }
+  const git = process.env.SO_HIGHLIGHT_GIT || 'git';
+  const clone = await new Promise((resolve) => {
+    const child = spawn(
+      git,
+      ['clone', '--depth', '1', 'https://github.com/third-intelligence/Haas-ASR.git', repoDir],
+      { windowsHide: true },
+    );
+    let stderr = '';
+    let stdout = '';
+    child.stderr.on('data', (chunk) => { stderr += chunk.toString('utf8'); });
+    child.stdout.on('data', (chunk) => { stdout += chunk.toString('utf8'); });
+    child.on('error', (error) => resolve({ code: 1, stderr: error.message, stdout }));
+    child.on('close', (code) => resolve({ code: code ?? 1, stderr, stdout }));
+  });
+  if (clone.code !== 0 || !fs.existsSync(path.join(repoDir, 'ondevice'))) {
     throw new Error(
       [
-        'Haas-ja-v1.5 用の Python 依存の導入に失敗しました。',
-        'Python 3.11+ で次を実行してください:',
-        'python -m pip install "haas-asr @ git+https://github.com/third-intelligence/Haas-ASR.git"',
-        '',
-        detail || 'pip install failed',
+        'Haas-ASR リポジトリの取得に失敗しました（ondevice ランナー用・NeMo は入れません）。',
+        (clone.stderr || clone.stdout || '').trim(),
       ].join('\n'),
     );
   }
-  const recheck = await runPython(pythonExecutable, [
-    '-c',
-    'import haas_asr; print("ok")',
-  ]);
-  if (recheck.code !== 0) {
-    throw new Error((recheck.stderr || recheck.stdout || 'haas_asr が使えません').trim());
-  }
-  return { installed: true };
+  return { path: repoDir, cloned: true };
 }
 
-async function downloadHaasModel(pythonExecutable, modelName, modelDir) {
+async function downloadHaasOnnxModel(haasPython, modelName, modelDir) {
   const hfId = resolveHaasHfId(modelName);
   const script = `
 from pathlib import Path
@@ -289,32 +394,27 @@ try:
         repo_id=hf_id,
         local_dir=str(out),
         local_dir_use_symlinks=False,
-        allow_patterns=["*.nemo", "config.yaml", "README.md"],
+        allow_patterns=["Haas-ja-v1.5-int8/*", "README.md"],
     )
 except Exception as error:
     marker.write_text("error: " + str(error) + "\\n", encoding="utf-8")
     print("install-failed", flush=True)
     raise SystemExit(1)
-nemo = list(out.glob("*.nemo"))
-if not nemo:
-    marker.write_text("error: .nemo not found after download\\n", encoding="utf-8")
+cfg = out / "Haas-ja-v1.5-int8" / "config.json"
+if not cfg.is_file():
+    marker.write_text("error: Haas-ja-v1.5-int8/config.json missing\\n", encoding="utf-8")
     raise SystemExit(1)
 marker.write_text("ok\\n", encoding="utf-8")
 print("ready", flush=True)
 `;
-  const result = await runPython(pythonExecutable, [
-    '-c',
-    script,
-    hfId,
-    modelDir,
-  ]);
+  const result = await runPython(haasPython, ['-c', script, hfId, modelDir]);
   if (result.code !== 0) {
     const status = readMarkerStatus(path.dirname(modelDir), path.basename(modelDir));
     throw new Error(
       status.detail
       || result.stderr.trim()
       || result.stdout.trim()
-      || 'Haas モデル導入に失敗しました',
+      || 'Haas ONNX モデル導入に失敗しました',
     );
   }
 }
@@ -323,6 +423,8 @@ async function installWhisperModel({
   modelsDir,
   modelName = 'base',
   pythonExecutable = process.platform === 'win32' ? 'python' : 'python3',
+  haasVenvDir = null,
+  haasRepoDir = null,
   stub = process.env.SO_HIGHLIGHT_WHISPER_STUB === '1',
 }) {
   if (stub) {
@@ -333,16 +435,15 @@ async function installWhisperModel({
 
   if (isHaasModel(modelName)) {
     if (!isHaasInstallEnabled()) {
-      throw new Error(
-        [
-          'Haas-ja-v1.5 の導入は一時停止中です。',
-          'Cohere 用のシステム Python を壊さないよう、NeMo 直 pip は行いません。',
-          'ONNX Runtime 経路＋専用 venv の実装とスモーク比較のあとで再有効化します。',
-        ].join('\n'),
-      );
+      throw new Error('Haas-ja-v1.5 の導入は無効です。');
     }
-    await ensureHaasDeps(pythonExecutable);
-    await downloadHaasModel(pythonExecutable, modelName, modelDir);
+    if (!haasVenvDir || !haasRepoDir) {
+      throw new Error('Haas 導入には専用 venv / vendor パスが必要です。');
+    }
+    // システム Python（Cohere）には一切 pip しない
+    const venv = await ensureHaasVenv(haasVenvDir);
+    await ensureHaasRepo(haasRepoDir);
+    await downloadHaasOnnxModel(venv.python, modelName, modelDir);
   } else if (isCohereModel(modelName)) {
     await ensureCohereDeps(pythonExecutable);
     await downloadCohereModel(pythonExecutable, modelName, modelDir);
@@ -360,6 +461,8 @@ async function installWhisperModel({
     model: modelName,
     path: modelDir,
     marker: modelMarkerPath(modelsDir, modelName),
+    haas_python: isHaasModel(modelName) ? haasVenvPythonPath(haasVenvDir) : null,
+    haas_repo: isHaasModel(modelName) ? haasRepoDir : null,
   };
 }
 
@@ -368,8 +471,44 @@ function resolvePythonExecutable() {
     || (process.platform === 'win32' ? 'python' : 'python3');
 }
 
-function probePythonEnvironment(pythonExecutable = resolvePythonExecutable()) {
+/** Python / CUDA の spawnSync プローブは重いので短時間キャッシュする（UI 固まり対策） */
+const PROBE_CACHE_TTL_MS = 120_000;
+const probeCache = {
+  python: new Map(), // executable -> { at, value }
+  cuda: new Map(),
+};
+
+function invalidateRuntimeProbeCache() {
+  probeCache.python.clear();
+  probeCache.cuda.clear();
+}
+
+function readProbeCache(map, key) {
+  const hit = map.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > PROBE_CACHE_TTL_MS) {
+    map.delete(key);
+    return null;
+  }
+  return hit.value;
+}
+
+function writeProbeCache(map, key, value) {
+  map.set(key, { at: Date.now(), value });
+  return value;
+}
+
+function probePythonEnvironment(
+  pythonExecutable = resolvePythonExecutable(),
+  { force = false } = {},
+) {
   const executable = pythonExecutable || resolvePythonExecutable();
+  if (!force) {
+    const cached = readProbeCache(probeCache.python, executable);
+    if (cached) {
+      return cached;
+    }
+  }
   try {
     const version = spawnSync(
       executable,
@@ -377,12 +516,12 @@ function probePythonEnvironment(pythonExecutable = resolvePythonExecutable()) {
       { encoding: 'utf8', windowsHide: true, timeout: 8000 },
     );
     if (version.status !== 0) {
-      return {
+      return writeProbeCache(probeCache.python, executable, {
         ok: false,
         executable,
         detail: (version.stderr || version.stdout || 'Python を実行できません').trim(),
         faster_whisper_ok: false,
-      };
+      });
     }
     const lines = String(version.stdout || '').trim().split(/\r?\n/);
     const pythonPath = lines[0] || executable;
@@ -393,7 +532,7 @@ function probePythonEnvironment(pythonExecutable = resolvePythonExecutable()) {
       { encoding: 'utf8', windowsHide: true, timeout: 8000 },
     );
     const fasterOk = fw.status === 0;
-    return {
+    return writeProbeCache(probeCache.python, executable, {
       ok: true,
       executable: pythonPath,
       version: pythonVersion,
@@ -401,19 +540,28 @@ function probePythonEnvironment(pythonExecutable = resolvePythonExecutable()) {
       detail: fasterOk
         ? `Python ${pythonVersion || ''} / faster-whisper あり`.trim()
         : `Python ${pythonVersion || ''} / faster-whisper 未導入`.trim(),
-    };
+    });
   } catch (error) {
-    return {
+    return writeProbeCache(probeCache.python, executable, {
       ok: false,
       executable,
       detail: error.message || 'Python を検出できません',
       faster_whisper_ok: false,
-    };
+    });
   }
 }
 
-function probeCudaAvailability(pythonExecutable = resolvePythonExecutable()) {
+function probeCudaAvailability(
+  pythonExecutable = resolvePythonExecutable(),
+  { force = false } = {},
+) {
   const executable = pythonExecutable || resolvePythonExecutable();
+  if (!force) {
+    const cached = readProbeCache(probeCache.cuda, executable);
+    if (cached) {
+      return cached;
+    }
+  }
   // 日本語は Node 側で組み立てる（Windows の -c / stdout 文字化け回避）
   const script = [
     'import json, os',
@@ -502,21 +650,21 @@ function probeCudaAvailability(pythonExecutable = resolvePythonExecutable()) {
     } catch {
       parsed = { ok: false, device_count: 0, code: 'probe_error', error: line || 'CUDA プローブ失敗' };
     }
-    return {
+    return writeProbeCache(probeCache.cuda, executable, {
       ok: Boolean(parsed.ok),
       device_count: Number(parsed.device_count) || 0,
       detail: formatDetail(parsed),
       compute_types: parsed.types || [],
       cublas_ok: parsed.cublas_ok,
-    };
+    });
   } catch (error) {
-    return {
+    return writeProbeCache(probeCache.cuda, executable, {
       ok: false,
       device_count: 0,
       detail: error.message || 'CUDA プローブ失敗',
       compute_types: [],
       cublas_ok: null,
-    };
+    });
   }
 }
 
@@ -561,11 +709,29 @@ function evaluateRuntime({
   modelsDir,
   whisperModel = 'base',
   pythonExecutable = resolvePythonExecutable(),
-}) {
+  refreshProbes = false,
+  previous = null,
+} = {}) {
   const whisper = readMarkerStatus(modelsDir, whisperModel);
-  const python = probePythonEnvironment(pythonExecutable);
+  // モデル切替などでは Python/CUDA の再プローブを避け、マーカーだけ更新する
+  if (
+    !refreshProbes
+    && previous
+    && Object.prototype.hasOwnProperty.call(previous, 'python_ok')
+  ) {
+    return {
+      ...previous,
+      ffmpeg_ok: Boolean(ffmpeg?.exists),
+      ffprobe_ok: Boolean(ffprobe?.exists),
+      sidecar_ok: Boolean(sidecar?.ok),
+      whisper_model_ok: whisper.ready,
+      whisper_model_detail: whisper.detail,
+      can_analyze: Boolean(ffmpeg?.exists && ffprobe?.exists && sidecar?.ok),
+    };
+  }
+  const python = probePythonEnvironment(pythonExecutable, { force: refreshProbes });
   const cuda = python.ok
-    ? probeCudaAvailability(python.executable || pythonExecutable)
+    ? probeCudaAvailability(python.executable || pythonExecutable, { force: refreshProbes })
     : { ok: false, device_count: 0, detail: 'Python 未検出のため CUDA 未確認' };
   return {
     ffmpeg_ok: Boolean(ffmpeg?.exists),
@@ -590,6 +756,7 @@ module.exports = {
   markWhisperModelReady,
   installWhisperModel,
   evaluateRuntime,
+  invalidateRuntimeProbeCache,
   readMarkerStatus,
   formatWhisperInstallError,
   ensureFasterWhisper,
@@ -598,4 +765,6 @@ module.exports = {
   probeCudaAvailability,
   listInstalledWhisperModels,
   deleteWhisperModel,
+  haasVenvPythonPath,
+  findHaasBootstrapPython,
 };

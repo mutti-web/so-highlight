@@ -658,6 +658,8 @@ function buildSettingsSnapshot(profile, exportConfig, whisperConfig) {
       haas_mode: whisperConfig.haas_mode == null || whisperConfig.haas_mode === ''
         ? null
         : String(whisperConfig.haas_mode),
+      haas_python: whisperConfig.haas_python || null,
+      haas_repo: whisperConfig.haas_repo || null,
     },
   };
 }

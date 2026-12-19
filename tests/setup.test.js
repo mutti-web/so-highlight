@@ -58,6 +58,32 @@ test('evaluateRuntime reports readiness flags', () => {
   assert.equal(runtime.can_analyze, true);
 });
 
+test('evaluateRuntime reuses previous python/cuda without re-probe', () => {
+  const previous = {
+    python_ok: true,
+    python_detail: 'cached',
+    python_path: 'C:\\Python314\\python.exe',
+    faster_whisper_ok: true,
+    cuda_ok: true,
+    cuda_detail: 'CUDA cached',
+    cuda_device_count: 1,
+    whisper_model_ok: false,
+    whisper_model_detail: 'old',
+  };
+  const runtime = evaluateRuntime({
+    ffmpeg: { exists: true },
+    ffprobe: { exists: true },
+    sidecar: { ok: true },
+    modelsDir: path.join(os.tmpdir(), 'missing-models'),
+    whisperModel: 'base',
+    previous,
+  });
+  assert.equal(runtime.python_detail, 'cached');
+  assert.equal(runtime.cuda_detail, 'CUDA cached');
+  assert.equal(runtime.whisper_model_ok, false);
+  assert.equal(runtime.can_analyze, true);
+});
+
 test('formatWhisperInstallError explains missing faster_whisper', () => {
   const message = formatWhisperInstallError("error: No module named 'faster_whisper'");
   assert.match(message, /faster-whisper/);

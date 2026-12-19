@@ -35,10 +35,10 @@ test('selectable models include whisper, cohere, and haas', () => {
   );
   assert.equal(isCohereModel('cohere-transcribe-2.0'), true);
   assert.equal(isHaasModel('haas-ja-v1.5'), true);
-  assert.equal(isHaasInstallEnabled(), false);
-  assert.equal(resolveHaasHfId('haas-ja-v1.5'), 'third-intelligence/Haas-ja-v1.5');
+  assert.equal(isHaasInstallEnabled(), true);
+  assert.equal(resolveHaasHfId('haas-ja-v1.5'), 'third-intelligence/Haas-ja-v1.5-ONNX');
   const haas = listSelectableModels().find((item) => item.id === 'haas-ja-v1.5');
-  assert.equal(haas?.disabled, true);
+  assert.notEqual(haas?.disabled, true);
 });
 
 test('haas vocabulary normalizes text lines and defaults', () => {

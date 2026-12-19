@@ -1,7 +1,16 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const APP_DIRECTORIES = ['profiles', 'jobs', 'models', 'cache', 'logs', 'enrollments'];
+const APP_DIRECTORIES = [
+  'profiles',
+  'jobs',
+  'models',
+  'cache',
+  'logs',
+  'enrollments',
+  'venvs',
+  'vendor',
+];
 
 function createDefaultConfig({ outputDir }) {
   return {

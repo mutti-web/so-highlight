@@ -2432,7 +2432,7 @@ async function renderWhisperSettings() {
     </label>
     <p class="notice settings-field--wide">単語タイムスタンプ ON 時のみ幻覚抑制が効きます。フル尺では文脈連鎖オフ＋単語時刻が既定です。被りで字幕が抜けるときはクロストーク音量差を上げるか除外を OFF に。</p>
     <p class="notice settings-field--wide">Cohere Transcribe は実験オプションです。選択後に「モデルを導入」が必要（transformers / 重み取得）。VAD・初期プロンプトは Cohere 経路では使いません。</p>
-    <p class="notice settings-field--wide">Haas-ja-v1.5 は一時停止中です（ONNX Runtime＋専用 venv へ切り替え予定）。Cohere 用のシステム Python への pip は行いません。スモーク比較で問題なければ再有効化します。Focus 声登録・語彙 UI はそのまま残しています。</p>
+    <p class="notice settings-field--wide">Haas-ja-v1.5 は ONNX（専用 venv）です。導入時に Python 3.11/3.12 で別 venv を作り、Cohere 用のシステム Python には触れません。初回はリポジトリ取得＋ONNX 重み DL で時間がかかります。Focus はプロファイルの声登録、語彙は上の Haas カスタム語彙を使います。</p>
     <p class="notice settings-field--wide">
       導入状態: ${whisper.model_ready
     ? '導入済み'

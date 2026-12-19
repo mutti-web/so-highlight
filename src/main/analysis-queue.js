@@ -278,6 +278,12 @@ class AnalysisQueue {
       {
         ...config.whisper,
         model_path: modelPath,
+        haas_python: config.whisper?.haas_python
+          || config.setup?.haas_python
+          || null,
+        haas_repo: config.whisper?.haas_repo
+          || config.setup?.haas_repo
+          || null,
       },
     );
     job.whisper = {
@@ -631,6 +637,12 @@ class AnalysisQueue {
           {
             ...config.whisper,
             model_path: modelPath,
+            haas_python: config.whisper?.haas_python
+              || config.setup?.haas_python
+              || null,
+            haas_repo: config.whisper?.haas_repo
+              || config.setup?.haas_repo
+              || null,
           },
         );
         job = this.jobStore.write(job);

@@ -31,6 +31,7 @@ const { listHardwareEncoders } = require('./video-encoder');
 const { resolveBinary } = require('./resource-paths');
 const {
   evaluateRuntime,
+  invalidateRuntimeProbeCache,
   installWhisperModel,
   listInstalledWhisperModels,
   deleteWhisperModel,
@@ -700,7 +701,9 @@ function registerIpc() {
       sidecar: systemStatus.sidecar,
       modelsDir: appData.directories.models,
       whisperModel: config.whisper?.model || 'base',
+      previous: systemStatus.runtime,
     });
+    systemStatus.runtime = runtime;
     const installed = listInstalledWhisperModels(appData.directories.models);
     const haasVocabulary = normalizeHaasVocabulary(config.whisper?.haas_vocabulary);
     return {
@@ -801,9 +804,7 @@ function registerIpc() {
           );
         }
         if (isHaasModel(model) && !isHaasInstallEnabled()) {
-          throw new Error(
-            'Haas-ja-v1.5 は一時停止中です（ONNX 実装・比較待ち）。Cohere / Whisper を選んでください。',
-          );
+          throw new Error('Haas-ja-v1.5 は現在無効です。Cohere / Whisper を選んでください。');
         }
         config.whisper.model = model;
       }
@@ -868,12 +869,14 @@ function registerIpc() {
         config.whisper.haas_mode = mode || null;
       }
       writeConfig(configPath, config);
+      // モデル切替では Python/CUDA 再プローブしない（UI 固まり防止）
       systemStatus.runtime = evaluateRuntime({
         ffmpeg: systemStatus.ffmpeg,
         ffprobe: systemStatus.ffprobe,
         sidecar: systemStatus.sidecar,
         modelsDir: appData.directories.models,
         whisperModel: config.whisper?.model || 'base',
+        previous: systemStatus.runtime,
       });
       return {
         ok: true,
@@ -905,6 +908,7 @@ function registerIpc() {
         sidecar: systemStatus.sidecar,
         modelsDir: appData.directories.models,
         whisperModel: config.whisper?.model || 'base',
+        previous: systemStatus.runtime,
       });
       return {
         ok: true,
@@ -1018,7 +1022,9 @@ function registerIpc() {
       sidecar: systemStatus.sidecar,
       modelsDir: appData.directories.models,
       whisperModel: config.whisper?.model || 'base',
+      previous: systemStatus.runtime,
     });
+    systemStatus.runtime = runtime;
     return {
       setup: config.setup,
       runtime,
@@ -1049,17 +1055,31 @@ function registerIpc() {
       const installed = await installWhisperModel({
         modelsDir: appData.directories.models,
         modelName: config.whisper?.model || 'base',
+        haasVenvDir: path.join(appData.directories.venvs, 'haas'),
+        haasRepoDir: path.join(appData.directories.vendor, 'Haas-ASR'),
         stub: process.env.SO_HIGHLIGHT_WHISPER_STUB === '1' || !systemStatus.sidecar.ok,
       });
       config.setup.whisper_model = installed.model;
       config.setup.whisper_model_path = installed.path;
+      if (installed.haas_python) {
+        config.setup.haas_python = installed.haas_python;
+        config.whisper = config.whisper || {};
+        config.whisper.haas_python = installed.haas_python;
+      }
+      if (installed.haas_repo) {
+        config.setup.haas_repo = installed.haas_repo;
+        config.whisper = config.whisper || {};
+        config.whisper.haas_repo = installed.haas_repo;
+      }
       writeConfig(configPath, config);
+      invalidateRuntimeProbeCache();
       systemStatus.runtime = evaluateRuntime({
         ffmpeg: systemStatus.ffmpeg,
         ffprobe: systemStatus.ffprobe,
         sidecar: systemStatus.sidecar,
         modelsDir: appData.directories.models,
         whisperModel: config.whisper?.model || 'base',
+        refreshProbes: true,
       });
       return { ok: true, installed, runtime: systemStatus.runtime };
     } catch (error) {
@@ -1079,6 +1099,8 @@ function registerIpc() {
       sidecar: systemStatus.sidecar,
       modelsDir: appData.directories.models,
       whisperModel: config.whisper?.model || 'base',
+      previous: systemStatus.runtime,
+      refreshProbes: !systemStatus.runtime?.python_ok,
     });
     if (!runtime.ffmpeg_ok || !runtime.sidecar_ok) {
       return {

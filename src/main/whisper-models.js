@@ -39,17 +39,14 @@ const WHISPER_MODELS = [
   },
   {
     id: 'haas-ja-v1.5',
-    label: 'Haas-ja-v1.5（準備中・ONNX予定）',
+    label: 'Haas-ja-v1.5 ONNX（実験・Focus/語彙）',
     engine: 'haas',
     experimental: true,
-    // NeMo 直 pip はシステム Python を壊しうるため無効。ONNX+専用venv で再有効化する
-    disabled: true,
-    disabledReason: 'ONNX 経路の実装・スモーク比較が終わるまで導入を停止しています',
   },
 ];
 
-/** Haas 導入・推論を有効にするまで false（システム Python への誤 pip 防止） */
-const HAAS_INSTALL_ENABLED = false;
+/** Haas ONNX は専用 venv のみに入れる（Cohere 用システム Python には触らない） */
+const HAAS_INSTALL_ENABLED = true;
 
 const LEGACY_MODEL_IDS = new Set(['small']);
 
@@ -61,7 +58,7 @@ const COHERE_HF_IDS = {
 };
 
 const HAAS_HF_IDS = {
-  'haas-ja-v1.5': 'third-intelligence/Haas-ja-v1.5',
+  'haas-ja-v1.5': 'third-intelligence/Haas-ja-v1.5-ONNX',
 };
 
 const DEFAULT_HAAS_VOCABULARY = [

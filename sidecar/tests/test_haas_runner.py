@@ -6,7 +6,7 @@ from so_highlight_sidecar.haas_runner import (
     phrases_to_segments,
     resolve_enrollment_for_track,
     resolve_haas_hf_id,
-    resolve_haas_nemo_path,
+    resolve_haas_onnx_dir,
 )
 
 
@@ -18,7 +18,7 @@ def test_is_haas_model():
 
 
 def test_resolve_haas_hf_id():
-    assert resolve_haas_hf_id("haas-ja-v1.5") == "third-intelligence/Haas-ja-v1.5"
+    assert resolve_haas_hf_id("haas-ja-v1.5") == "third-intelligence/Haas-ja-v1.5-ONNX"
 
 
 def test_parse_vocabulary_default_names():
@@ -88,12 +88,15 @@ def test_resolve_enrollment_voiceprint_only():
     assert abs(float(np.linalg.norm(found["voiceprint"])) - 1.0) < 1e-5
 
 
-def test_resolve_haas_nemo_path(tmp_path):
-    nemo = tmp_path / "Haas-ja-v1.5.nemo"
-    nemo.write_bytes(b"x")
-    assert resolve_haas_nemo_path(tmp_path) == str(nemo)
-    assert resolve_haas_nemo_path(nemo) == str(nemo)
-    assert resolve_haas_nemo_path(tmp_path / "missing") is None
+def test_resolve_haas_onnx_dir(tmp_path):
+    from so_highlight_sidecar.haas_runner import resolve_haas_onnx_dir
+
+    onnx = tmp_path / "Haas-ja-v1.5-int8"
+    onnx.mkdir()
+    (onnx / "config.json").write_text("{}", encoding="utf-8")
+    assert resolve_haas_onnx_dir(tmp_path) == onnx
+    assert resolve_haas_onnx_dir(onnx) == onnx
+    assert resolve_haas_onnx_dir(tmp_path / "missing") is None
 
 
 def test_create_backend_routes_haas_to_stub_when_forced(monkeypatch):

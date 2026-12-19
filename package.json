@@ -1,7 +1,7 @@
 {
   "name": "so-highlight",
   "productName": "SO Highlight",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "description": "配信録画からハイライト候補を生成するデスクトップアプリ",
   "main": "src/main/main.js",
   "scripts": {
