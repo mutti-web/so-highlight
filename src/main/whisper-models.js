@@ -51,10 +51,7 @@ const HAAS_HF_IDS = {
 
 const RETIRED_ASR_FALLBACK = 'haas-ja-v1.5';
 
-const DEFAULT_HAAS_VOCABULARY = [
-  { text: '話者甲', readings: ['話者甲'] },
-  { text: '話者乙', readings: ['話者乙', 'rom'] },
-];
+const DEFAULT_HAAS_VOCABULARY = [];
 
 function listSelectableModels() {
   return WHISPER_MODELS.map((item) => ({ ...item }));

@@ -25,6 +25,7 @@ test('creates the M0 app data structure and default config', (t) => {
 
   const config = JSON.parse(fs.readFileSync(result.configPath, 'utf8'));
   assert.equal(config.schema_version, 1);
+  assert.deepEqual(config.whisper.haas_vocabulary, []);
   assert.equal(config.export.audio_export_mode, 'copy_all');
   assert.equal(config.export.output_dir, 'C:/Videos/SO Highlight');
   assert.deepEqual(config.watch.extensions, ['mkv', 'mp4', 'mov']);

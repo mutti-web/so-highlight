@@ -20,10 +20,7 @@ HAAS_HF_IDS: dict[str, str] = {
     "haas-ja-v1.5": "third-intelligence/Haas-ja-v1.5-ONNX",
 }
 
-DEFAULT_HAAS_VOCABULARY: list[dict[str, Any]] = [
-    {"text": "話者甲", "readings": ["話者甲"]},
-    {"text": "話者乙", "readings": ["話者乙", "rom"]},
-]
+DEFAULT_HAAS_VOCABULARY: list[dict[str, Any]] = []
 
 HAAS_ONNX_FOLDER = "Haas-ja-v1.5-int8"
 

@@ -25,17 +25,17 @@ def test_parse_vocabulary_default_names():
     words = parse_vocabulary_entries(
         [
             {"text": "話者甲", "readings": ["話者甲"]},
-            {"text": "話者乙", "readings": ["話者乙", "rom"]},
+            {"text": "話者乙", "readings": ["話者乙", "otsu"]},
             {"text": "Apex", "readings": ["エイペックス", "えいっぺっくす"]},
         ]
     )
     assert words["話者甲"] == []  # same as written form dropped
-    assert "rom" in words["話者乙"]
+    assert "otsu" in words["話者乙"]
     assert "エイペックス" in words["Apex"]
 
 
 def test_parse_vocabulary_from_text():
-    words = parse_vocabulary_entries("話者甲=話者甲\n話者乙=話者乙,rom\n# comment\nFoo")
+    words = parse_vocabulary_entries("話者甲=話者甲\n話者乙=話者乙,otsu\n# comment\nFoo")
     assert "話者甲" in words
     assert "話者乙" in words
     assert words["Foo"] == []

@@ -2363,7 +2363,7 @@ async function renderWhisperSettings() {
   const currentModel = whisper.model || 'base';
   const haasVocabText = whisper.haas_vocabulary_text != null
     ? whisper.haas_vocabulary_text
-    : '話者甲=話者甲\n話者乙=話者乙,rom';
+    : '';
   const haasMode = whisper.haas_mode || '';
   const modelOptions = models.map((model) => `
     <option

@@ -44,16 +44,13 @@ test('selectable models include whisper and haas', () => {
 });
 
 test('haas vocabulary normalizes text lines and defaults', () => {
-  const fromText = normalizeHaasVocabulary('話者甲=話者甲\n話者乙=話者乙,rom\nApex=エイペックス');
+  const fromText = normalizeHaasVocabulary('話者甲=話者甲\n話者乙=話者乙,otsu\nApex=エイペックス');
   assert.equal(fromText.length, 3);
   assert.equal(fromText[0].text, '話者甲');
-  assert.deepEqual(fromText[1].readings, ['rom']); // 表記と同じ読みは落とす
+  assert.deepEqual(fromText[1].readings, ['otsu']); // 表記と同じ読みは落とす
   assert.equal(fromText[2].text, 'Apex');
   assert.deepEqual(fromText[2].readings, ['エイペックス']);
   const defaults = normalizeHaasVocabulary(null);
-  assert.ok(defaults.some((item) => item.text === '話者甲'));
-  assert.ok(defaults.some((item) => item.text === '話者乙'));
-  const text = haasVocabularyToText(defaults);
-  assert.match(text, /話者甲/);
-  assert.match(text, /話者乙/);
+  assert.deepEqual(defaults, []);
+  assert.equal(haasVocabularyToText(defaults), '');
 });

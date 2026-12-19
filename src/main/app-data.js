@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { DEFAULT_HAAS_VOCABULARY } = require('./whisper-models');
 
 const APP_DIRECTORIES = [
   'profiles',
@@ -79,10 +80,10 @@ function createDefaultConfig({ outputDir }) {
       hallucination_silence_threshold: 2.0,
       initial_prompt:
         'ゲーム実況の会話です。感嘆詞：あ、えっ、やばい、マジ、うそ。表記統一：笑、草。',
-      haas_vocabulary: [
-        { text: '話者甲', readings: ['話者甲'] },
-        { text: '話者乙', readings: ['話者乙', 'rom'] },
-      ],
+      haas_vocabulary: DEFAULT_HAAS_VOCABULARY.map((item) => ({
+        text: item.text,
+        readings: [...(item.readings || [])],
+      })),
       haas_mode: null,
       api_enabled: false,
       api_key_ref: null,
