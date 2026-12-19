@@ -107,6 +107,8 @@ contextBridge.exposeInMainWorld('soHighlight', {
   getWhisperSettings: () => ipcRenderer.invoke('whisper:get'),
   updateWhisperSettings: (payload) => ipcRenderer.invoke('whisper:update', payload),
   deleteWhisperModel: (payload) => ipcRenderer.invoke('whisper:delete-model', payload),
+  chooseHaasEnrollment: (payload) => ipcRenderer.invoke('haas:choose-enrollment', payload),
+  clearHaasEnrollment: (payload) => ipcRenderer.invoke('haas:clear-enrollment', payload),
   getUiSettings: () => ipcRenderer.invoke('ui:get'),
   updateUiSettings: (payload) => ipcRenderer.invoke('ui:update', payload),
   openDiagnosticsLogsFolder: () => ipcRenderer.invoke('diagnostics:open-logs-folder'),

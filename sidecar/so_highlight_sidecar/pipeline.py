@@ -15,16 +15,39 @@ from .analyze import (
 )
 from .crosstalk import filter_crosstalk_transcripts, resolve_crosstalk_db_gap
 from .media import cut_audio_segment, extract_audio_track, wav_duration_sec
+from .haas_runner import is_haas_model, resolve_enrollment_for_track
+from .resources import release_compute_resources
 from .whisper_runner import (
     create_whisper_backend,
     is_cuda_library_error,
     resolve_prompt_for_track,
     transcribe_options_from_settings,
 )
-from .resources import release_compute_resources
 
 ProgressCallback = Callable[[dict[str, Any]], None]
 LogCallback = Callable[..., None]
+
+
+def _haas_track_opts(
+    track: int,
+    settings: Mapping[str, Any],
+    whisper_settings: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Focus enrollment + vocabulary for Haas; empty for other engines."""
+    if not is_haas_model(str(whisper_settings.get("model") or "")):
+        return {}
+    enrollment = resolve_enrollment_for_track(track, settings)
+    opts: dict[str, Any] = {
+        "vocabulary": whisper_settings.get("haas_vocabulary"),
+        "mode": whisper_settings.get("haas_mode"),
+    }
+    if enrollment:
+        if enrollment.get("voiceprint") is not None:
+            opts["speaker"] = enrollment["voiceprint"]
+        if enrollment.get("wav_path"):
+            opts["enrollment_wav"] = enrollment["wav_path"]
+    return opts
+
 
 PHASE_LABELS = {
     "extract": "音声抽出",
@@ -276,6 +299,7 @@ def _analyze_job_impl(
             track_opts = {
                 **base_opts,
                 "initial_prompt": resolve_prompt_for_track(track, settings, whisper_settings),
+                **_haas_track_opts(track, settings, whisper_settings),
             }
             prompt_text = track_opts.get("initial_prompt") or ""
             _log(
@@ -290,6 +314,9 @@ def _analyze_job_impl(
                 vad_filter=bool(track_opts.get("vad_filter")),
                 prompt_chars=len(prompt_text),
                 prompt_preview=(prompt_text[:48] if prompt_text else None),
+                haas_focus=bool(
+                    track_opts.get("speaker") is not None or track_opts.get("enrollment_wav")
+                ),
             )
             t0 = time.perf_counter()
             try:
@@ -553,6 +580,7 @@ def _transcribe_full_job_impl(
         track_opts = {
             **base_opts,
             "initial_prompt": resolve_prompt_for_track(track, settings, whisper_settings),
+            **_haas_track_opts(track, settings, whisper_settings),
         }
         base_pct = 20 + int(70 * (index - 1) / track_total)
 

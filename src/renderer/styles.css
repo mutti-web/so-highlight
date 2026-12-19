@@ -375,9 +375,36 @@ select {
   word-break: break-all;
 }
 
-.profile-track-prompt {
+.profile-track-prompt,
+.profile-track-haas {
   grid-column: 1 / -1;
   margin-top: 4px;
+}
+
+.whisper-model-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.whisper-model-actions .notice {
+  margin: 0;
+  flex: 1 1 16rem;
+}
+
+.profile-track-haas__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.profile-track-haas__status {
+  flex: 1 1 12rem;
+  font-size: 0.9em;
+  color: var(--on-surface-variant, var(--on-surface));
+  word-break: break-all;
 }
 
 .dot {

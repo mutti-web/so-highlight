@@ -39,6 +39,10 @@ const {
   listSelectableModels,
   isSelectableModel,
   isAllowedModel,
+  normalizeHaasVocabulary,
+  haasVocabularyToText,
+  isHaasModel,
+  isHaasInstallEnabled,
 } = require('./whisper-models');
 const { SidecarClient } = require('./sidecar-client');
 const { listAnalyzeLogs, readLatestAnalyzeLog } = require('./diagnostics-log');
@@ -698,8 +702,12 @@ function registerIpc() {
       whisperModel: config.whisper?.model || 'base',
     });
     const installed = listInstalledWhisperModels(appData.directories.models);
+    const haasVocabulary = normalizeHaasVocabulary(config.whisper?.haas_vocabulary);
     return {
       ...config.whisper,
+      haas_vocabulary: haasVocabulary,
+      haas_vocabulary_text: haasVocabularyToText(haasVocabulary),
+      haas_mode: config.whisper?.haas_mode || null,
       model_ready: Boolean(runtime.whisper_model_ok),
       model_detail: runtime.whisper_model_detail || null,
       cuda_ok: Boolean(runtime.cuda_ok),
@@ -710,6 +718,73 @@ function registerIpc() {
         ? config.whisper.model
         : null,
     };
+  });
+
+  ipcMain.handle('haas:choose-enrollment', async (_event, payload = {}) => {
+    const track = Number(payload.track);
+    const profileId = String(payload.profileId || 'default');
+    if (!Number.isInteger(track) || track < 1 || track > 16) {
+      return { ok: false, message: 'トラック番号が不正です' };
+    }
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: `トラック ${track} の声登録（単独話者・0.5〜60秒）`,
+      properties: ['openFile'],
+      filters: [
+        { name: 'Audio', extensions: ['wav', 'mp3', 'm4a', 'flac', 'ogg', 'aac'] },
+        { name: 'All', extensions: ['*'] },
+      ],
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return { canceled: true };
+    }
+    const sourcePath = result.filePaths[0];
+    const enrollDir = path.join(appData.directories.enrollments, profileId);
+    fs.mkdirSync(enrollDir, { recursive: true });
+    const ext = path.extname(sourcePath) || '.wav';
+    const destPath = path.join(enrollDir, `track_${track}${ext}`);
+    fs.copyFileSync(sourcePath, destPath);
+    const enrollment = {
+      wav_path: destPath,
+      source_name: path.basename(sourcePath),
+    };
+    const profile = updateProfile(appData.directories.profiles, {
+      profileId,
+      track_haas_enrollments: {
+        ...(readProfile(appData.directories.profiles, profileId).track_haas_enrollments || {}),
+        [track]: enrollment,
+      },
+    });
+    return {
+      ok: true,
+      canceled: false,
+      enrollment,
+      profile,
+    };
+  });
+
+  ipcMain.handle('haas:clear-enrollment', (_event, payload = {}) => {
+    const track = Number(payload.track);
+    const profileId = String(payload.profileId || 'default');
+    if (!Number.isInteger(track) || track < 1 || track > 16) {
+      return { ok: false, message: 'トラック番号が不正です' };
+    }
+    const current = readProfile(appData.directories.profiles, profileId);
+    const nextEnrollments = { ...(current.track_haas_enrollments || {}) };
+    const existing = nextEnrollments[track] || nextEnrollments[String(track)];
+    delete nextEnrollments[track];
+    delete nextEnrollments[String(track)];
+    if (existing?.wav_path && String(existing.wav_path).includes(`${path.sep}enrollments${path.sep}`)) {
+      try {
+        fs.unlinkSync(existing.wav_path);
+      } catch {
+        // ignore missing file
+      }
+    }
+    const profile = updateProfile(appData.directories.profiles, {
+      profileId,
+      track_haas_enrollments: nextEnrollments,
+    });
+    return { ok: true, profile };
   });
   ipcMain.handle('whisper:update', (_event, payload = {}) => {
     try {
@@ -722,7 +797,12 @@ function registerIpc() {
         const current = config.whisper.model;
         if (!isSelectableModel(model) && model !== current) {
           throw new Error(
-            'モデルは large-v3-turbo / large-v3 / base / tiny / cohere-transcribe-2.0(-nano) から選んでください',
+            'モデルは large-v3-turbo / large-v3 / base / tiny / cohere-transcribe-2.0(-nano) / haas-ja-v1.5 から選んでください',
+          );
+        }
+        if (isHaasModel(model) && !isHaasInstallEnabled()) {
+          throw new Error(
+            'Haas-ja-v1.5 は一時停止中です（ONNX 実装・比較待ち）。Cohere / Whisper を選んでください。',
           );
         }
         config.whisper.model = model;
@@ -776,6 +856,16 @@ function registerIpc() {
           throw new Error('初期プロンプトは500文字以内にしてください');
         }
         config.whisper.initial_prompt = prompt;
+      }
+      if (payload.haas_vocabulary != null) {
+        config.whisper.haas_vocabulary = normalizeHaasVocabulary(payload.haas_vocabulary);
+      }
+      if (Object.prototype.hasOwnProperty.call(payload, 'haas_mode')) {
+        const mode = payload.haas_mode == null ? '' : String(payload.haas_mode).trim();
+        if (mode && !['verbatim', 'intended'].includes(mode)) {
+          throw new Error('haas_mode は verbatim / intended / 空欄のいずれかにしてください');
+        }
+        config.whisper.haas_mode = mode || null;
       }
       writeConfig(configPath, config);
       systemStatus.runtime = evaluateRuntime({

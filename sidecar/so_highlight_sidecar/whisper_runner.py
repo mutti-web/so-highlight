@@ -397,6 +397,10 @@ class WhisperBackend(Protocol):
         no_speech_threshold: float | None = None,
         log_prob_threshold: float | None = None,
         on_segment: Callable[[float], None] | None = None,
+        speaker: Any = None,
+        enrollment_wav: str | None = None,
+        vocabulary: Any = None,
+        mode: str | None = None,
     ) -> list[dict[str, Any]]:
         ...
 
@@ -422,11 +426,16 @@ class StubWhisper:
         no_speech_threshold: float | None = None,
         log_prob_threshold: float | None = None,
         on_segment: Callable[[float], None] | None = None,
+        speaker: Any = None,
+        enrollment_wav: str | None = None,
+        vocabulary: Any = None,
+        mode: str | None = None,
     ) -> list[dict[str, Any]]:
         del language, wav_path, vad_filter, vad_threshold, initial_prompt
         del condition_on_previous_text, word_timestamps
         del hallucination_silence_threshold, compression_ratio_threshold
         del no_speech_threshold, log_prob_threshold
+        del speaker, enrollment_wav, vocabulary, mode
         results = [
             {
                 "start_sec": 0.0,
@@ -485,7 +494,12 @@ class FasterWhisperBackend:
         no_speech_threshold: float | None = None,
         log_prob_threshold: float | None = None,
         on_segment: Callable[[float], None] | None = None,
+        speaker: Any = None,
+        enrollment_wav: str | None = None,
+        vocabulary: Any = None,
+        mode: str | None = None,
     ) -> list[dict[str, Any]]:
+        del speaker, enrollment_wav, vocabulary, mode
         options = build_transcribe_kwargs(
             language,
             vad_filter=vad_filter,
@@ -570,6 +584,72 @@ def create_whisper_backend(
     model_name = str(settings.get("model") or "base")
     model_path = settings.get("model_path")
     device, compute_type, fallback = resolve_device_and_compute(settings)
+
+    # Haas-ja-v1.5（実験オプション）
+    from .haas_runner import HaasBackend, is_haas_model
+
+    if is_haas_model(model_name):
+        # NeMo 直結はシステム Python 汚染リスクあり。ONNX 再有効化までスタブ。
+        # 環境変数 SO_HIGHLIGHT_HAAS_ENABLE=1 は開発用の明示オプトインのみ。
+        haas_enabled = os.environ.get("SO_HIGHLIGHT_HAAS_ENABLE") == "1"
+        if not haas_enabled:
+            reason = (
+                "Haas は一時無効（ONNX+専用venv 実装待ち）。"
+                "Cohere / Whisper に切り替えてください。"
+            )
+            _emit("warn", "haas_disabled", model=model_name)
+            return StubWhisper(reason), {
+                "backend": "StubWhisper",
+                "stub_reason": reason,
+                "device": "cpu",
+                "compute_type": "float32",
+                "device_fallback": True,
+                "device_fallback_reason": reason,
+            }
+        try:
+            device_pref = str(settings.get("device") or "auto").lower()
+            haas_device = "auto" if device_pref in {"", "auto"} else device
+            _emit("info", "haas_model_load_start", model=model_name, device=haas_device)
+            haas_mode = settings.get("haas_mode")
+            backend = HaasBackend(
+                model_id=model_name,
+                model_path=str(model_path) if model_path else None,
+                device=haas_device,
+                vocabulary=settings.get("haas_vocabulary"),
+                mode=None if haas_mode in (None, "", "default") else str(haas_mode),
+            )
+            _emit(
+                "info",
+                "haas_model_load_end",
+                model=model_name,
+                device=backend.device,
+                compute_type=backend.compute_type,
+            )
+            return backend, {
+                "backend": "HaasBackend",
+                "stub_reason": None,
+                "device": backend.device,
+                "compute_type": backend.compute_type,
+                "device_fallback": fallback or bool(getattr(backend, "device_mismatch", False)),
+                "device_fallback_reason": (
+                    "CUDA 指定だが利用不可のため別デバイス"
+                    if device == "cuda" and not str(backend.device).startswith("cuda")
+                    else None
+                ),
+                "cuda_runtime": None,
+                "cuda_compute_types": [],
+            }
+        except Exception as haas_error:  # noqa: BLE001
+            reason = f"Haas 初期化失敗: {haas_error}"
+            _emit("warn", "haas_model_load_failed", error=str(haas_error))
+            return StubWhisper(reason), {
+                "backend": "StubWhisper",
+                "stub_reason": reason,
+                "device": "cpu",
+                "compute_type": "float32",
+                "device_fallback": True,
+                "device_fallback_reason": str(haas_error),
+            }
 
     # Cohere Transcribe 2（実験オプション）
     from .cohere_runner import CohereBackend, is_cohere_model

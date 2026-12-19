@@ -45,7 +45,56 @@ function createDefaultProfile() {
     crosstalk_min_overlap_sec: 0.15,
     crosstalk_min_db_gap: 8.0,
     track_initial_prompts: {},
+    track_haas_enrollments: {},
   };
+}
+
+function normalizeTrackHaasEnrollments(raw) {
+  if (raw == null || typeof raw !== 'object') {
+    return {};
+  }
+  const out = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const track = Number(key);
+    if (!Number.isInteger(track) || track < 1 || track > 16) {
+      continue;
+    }
+    if (value == null || value === '') {
+      continue;
+    }
+    if (typeof value === 'string') {
+      const wavPath = value.trim();
+      if (wavPath) {
+        out[track] = { wav_path: wavPath, source_name: path.basename(wavPath) };
+      }
+      continue;
+    }
+    if (typeof value !== 'object') {
+      continue;
+    }
+    const entry = {};
+    const wavPath = value.wav_path || value.path;
+    if (wavPath && String(wavPath).trim()) {
+      entry.wav_path = String(wavPath).trim();
+    }
+    if (value.source_name) {
+      entry.source_name = String(value.source_name).trim().slice(0, 200);
+    } else if (entry.wav_path) {
+      entry.source_name = path.basename(entry.wav_path);
+    }
+    if (Array.isArray(value.voiceprint) && value.voiceprint.length > 0) {
+      const voiceprint = value.voiceprint
+        .map((n) => Number(n))
+        .filter((n) => Number.isFinite(n));
+      if (voiceprint.length > 0) {
+        entry.voiceprint = voiceprint;
+      }
+    }
+    if (entry.wav_path || entry.voiceprint) {
+      out[track] = entry;
+    }
+  }
+  return out;
 }
 
 function defaultReactionWords() {
@@ -289,6 +338,10 @@ function validateAndNormalizeProfilePatch(current, patch = {}) {
     next.track_initial_prompts = normalizeTrackInitialPrompts(patch.track_initial_prompts);
   }
 
+  if (patch.track_haas_enrollments != null) {
+    next.track_haas_enrollments = normalizeTrackHaasEnrollments(patch.track_haas_enrollments);
+  }
+
   if (Object.prototype.hasOwnProperty.call(patch, 'expected_audio_track_count')) {
     if (patch.expected_audio_track_count === null || patch.expected_audio_track_count === '') {
       next.expected_audio_track_count = null;
@@ -438,6 +491,7 @@ function writeProfile(profilesDir, profile) {
     track_names: normalizeTrackNames(profile.track_names),
     track_colors: normalizeTrackColors(profile.track_colors),
     track_initial_prompts: normalizeTrackInitialPrompts(profile.track_initial_prompts),
+    track_haas_enrollments: normalizeTrackHaasEnrollments(profile.track_haas_enrollments),
   };
   fs.writeFileSync(profilePath, `${JSON.stringify(next, null, 2)}\n`);
   return next;
@@ -574,6 +628,7 @@ function buildSettingsSnapshot(profile, exportConfig, whisperConfig) {
     crosstalk_min_overlap_sec: profile.crosstalk_min_overlap_sec ?? 0.15,
     crosstalk_min_db_gap: profile.crosstalk_min_db_gap ?? 8.0,
     track_initial_prompts: normalizeTrackInitialPrompts(profile.track_initial_prompts),
+    track_haas_enrollments: normalizeTrackHaasEnrollments(profile.track_haas_enrollments),
     export: {
       audio_export_mode: exportConfig.audio_export_mode,
       video_encode_mode: exportConfig.video_encode_mode,
@@ -596,6 +651,13 @@ function buildSettingsSnapshot(profile, exportConfig, whisperConfig) {
       initial_prompt: whisperConfig.initial_prompt == null
         ? ''
         : String(whisperConfig.initial_prompt),
+      haas_vocabulary: (() => {
+        const { normalizeHaasVocabulary } = require('./whisper-models');
+        return normalizeHaasVocabulary(whisperConfig.haas_vocabulary);
+      })(),
+      haas_mode: whisperConfig.haas_mode == null || whisperConfig.haas_mode === ''
+        ? null
+        : String(whisperConfig.haas_mode),
     },
   };
 }
@@ -618,6 +680,7 @@ module.exports = {
   normalizeTrackNames,
   normalizeTrackLabels,
   normalizeTrackInitialPrompts,
+  normalizeTrackHaasEnrollments,
   normalizeReactionWords,
   reactionWordsToText,
   defaultReactionWords,

@@ -1,7 +1,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const { isCohereModel, resolveCohereHfId } = require('./whisper-models');
+const {
+  isCohereModel,
+  resolveCohereHfId,
+  isHaasModel,
+  isHaasInstallEnabled,
+  resolveHaasHfId,
+} = require('./whisper-models');
 
 function modelMarkerPath(modelsDir, modelName = 'base') {
   return path.join(modelsDir, modelName, '.ready');
@@ -223,6 +229,96 @@ print("ready", flush=True)
   }
 }
 
+async function ensureHaasDeps(pythonExecutable) {
+  const version = await runPython(pythonExecutable, [
+    '-c',
+    'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)',
+  ]);
+  if (version.code !== 0) {
+    throw new Error('Haas-ja-v1.5 には Python 3.11 以上が必要です。');
+  }
+  const check = await runPython(pythonExecutable, [
+    '-c',
+    'import haas_asr; print("ok")',
+  ]);
+  if (check.code === 0) {
+    return { installed: false };
+  }
+  const pip = await runPython(pythonExecutable, [
+    '-m',
+    'pip',
+    'install',
+    '--user',
+    'huggingface_hub',
+    'haas-asr @ git+https://github.com/third-intelligence/Haas-ASR.git',
+  ]);
+  if (pip.code !== 0) {
+    const detail = (pip.stderr || pip.stdout || '').trim();
+    throw new Error(
+      [
+        'Haas-ja-v1.5 用の Python 依存の導入に失敗しました。',
+        'Python 3.11+ で次を実行してください:',
+        'python -m pip install "haas-asr @ git+https://github.com/third-intelligence/Haas-ASR.git"',
+        '',
+        detail || 'pip install failed',
+      ].join('\n'),
+    );
+  }
+  const recheck = await runPython(pythonExecutable, [
+    '-c',
+    'import haas_asr; print("ok")',
+  ]);
+  if (recheck.code !== 0) {
+    throw new Error((recheck.stderr || recheck.stdout || 'haas_asr が使えません').trim());
+  }
+  return { installed: true };
+}
+
+async function downloadHaasModel(pythonExecutable, modelName, modelDir) {
+  const hfId = resolveHaasHfId(modelName);
+  const script = `
+from pathlib import Path
+import sys
+hf_id = sys.argv[1]
+out = Path(sys.argv[2])
+out.mkdir(parents=True, exist_ok=True)
+marker = out / ".ready"
+try:
+    from huggingface_hub import snapshot_download
+    snapshot_download(
+        repo_id=hf_id,
+        local_dir=str(out),
+        local_dir_use_symlinks=False,
+        allow_patterns=["*.nemo", "config.yaml", "README.md"],
+    )
+except Exception as error:
+    marker.write_text("error: " + str(error) + "\\n", encoding="utf-8")
+    print("install-failed", flush=True)
+    raise SystemExit(1)
+nemo = list(out.glob("*.nemo"))
+if not nemo:
+    marker.write_text("error: .nemo not found after download\\n", encoding="utf-8")
+    raise SystemExit(1)
+marker.write_text("ok\\n", encoding="utf-8")
+print("ready", flush=True)
+`;
+  const result = await runPython(pythonExecutable, [
+    '-c',
+    script,
+    hfId,
+    modelDir,
+  ]);
+  if (result.code !== 0) {
+    const status = readMarkerStatus(path.dirname(modelDir), path.basename(modelDir));
+    throw new Error(
+      status.detail
+      || result.stderr.trim()
+      || result.stdout.trim()
+      || 'Haas モデル導入に失敗しました',
+    );
+  }
+}
+
 async function installWhisperModel({
   modelsDir,
   modelName = 'base',
@@ -235,7 +331,19 @@ async function installWhisperModel({
 
   const modelDir = path.join(modelsDir, modelName);
 
-  if (isCohereModel(modelName)) {
+  if (isHaasModel(modelName)) {
+    if (!isHaasInstallEnabled()) {
+      throw new Error(
+        [
+          'Haas-ja-v1.5 の導入は一時停止中です。',
+          'Cohere 用のシステム Python を壊さないよう、NeMo 直 pip は行いません。',
+          'ONNX Runtime 経路＋専用 venv の実装とスモーク比較のあとで再有効化します。',
+        ].join('\n'),
+      );
+    }
+    await ensureHaasDeps(pythonExecutable);
+    await downloadHaasModel(pythonExecutable, modelName, modelDir);
+  } else if (isCohereModel(modelName)) {
     await ensureCohereDeps(pythonExecutable);
     await downloadCohereModel(pythonExecutable, modelName, modelDir);
   } else {

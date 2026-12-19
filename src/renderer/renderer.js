@@ -1795,6 +1795,7 @@ async function renderProfileSettings() {
   const labels = profile.track_labels || {};
   const names = profile.track_names || {};
   const trackPrompts = profile.track_initial_prompts || {};
+  const trackEnrollments = profile.track_haas_enrollments || {};
   const canDelete = profile.id !== 'default' && !profile.builtin
     && profile.id !== uiState.defaultProfileId;
   if (deleteButton) {
@@ -1806,6 +1807,9 @@ async function renderProfileSettings() {
     const label = labels[track] || labels[String(track)] || '';
     const name = names[track] || names[String(track)] || '';
     const prompt = trackPrompts[track] || trackPrompts[String(track)] || '';
+    const enrollment = trackEnrollments[track] || trackEnrollments[String(track)] || null;
+    const enrollLabel = enrollment?.source_name
+      || (enrollment?.wav_path ? String(enrollment.wav_path).split(/[/\\]/).pop() : '');
     const colors = profile.track_colors || {};
     const color = colors[track] || colors[String(track)]
       || ['#64748b', '#0ea5e9', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444'][track - 1]
@@ -1857,9 +1861,68 @@ async function renderProfileSettings() {
             aria-label="トラック ${track} の初期プロンプト"
           >
         </div>
+        <div class="settings-field profile-track-haas">
+          <span>Haas Focus（話者の声・単独 0.5〜60秒）</span>
+          <div class="profile-track-haas__row">
+            <span class="profile-track-haas__status">${
+              enrollLabel
+                ? escapeHtml(`登録済: ${enrollLabel}`)
+                : '未登録（マイク分離の漏れ時に対象話者を追う）'
+            }</span>
+            <button
+              type="button"
+              class="btn btn--ghost"
+              data-haas-enroll="${track}"
+            >声を登録</button>
+            <button
+              type="button"
+              class="btn btn--ghost"
+              data-haas-clear-enroll="${track}"
+              ${enrollLabel ? '' : 'disabled'}
+            >解除</button>
+          </div>
+        </div>
       </div>
     `;
   }).join('');
+
+  trackContainer.querySelectorAll('[data-haas-enroll]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const track = Number(button.dataset.haasEnroll);
+      const result = await window.soHighlight.chooseHaasEnrollment({
+        track,
+        profileId: uiState.settingsProfileId || 'default',
+      });
+      if (result?.canceled) {
+        return;
+      }
+      if (!result?.ok) {
+        document.querySelector('#profile-message').textContent =
+          result?.message || '声の登録に失敗しました';
+        return;
+      }
+      document.querySelector('#profile-message').textContent =
+        `トラック ${track} の声を登録しました（Haas Focus）`;
+      await renderProfileSettings();
+    });
+  });
+  trackContainer.querySelectorAll('[data-haas-clear-enroll]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const track = Number(button.dataset.haasClearEnroll);
+      const result = await window.soHighlight.clearHaasEnrollment({
+        track,
+        profileId: uiState.settingsProfileId || 'default',
+      });
+      if (!result?.ok) {
+        document.querySelector('#profile-message').textContent =
+          result?.message || '登録の解除に失敗しました';
+        return;
+      }
+      document.querySelector('#profile-message').textContent =
+        `トラック ${track} の声登録を解除しました`;
+      await renderProfileSettings();
+    });
+  });
 
   const fields = [
     ['name', 'プロファイル名', profile.name, 'text'],
@@ -2268,11 +2331,20 @@ async function renderWhisperSettings() {
     { id: 'tiny', label: 'Tiny（動作確認）' },
     { id: 'cohere-transcribe-2.0-nano', label: 'Cohere Transcribe 2 Nano（実験・軽量）', experimental: true },
     { id: 'cohere-transcribe-2.0', label: 'Cohere Transcribe 2（実験・高精度）', experimental: true },
+    { id: 'haas-ja-v1.5', label: 'Haas-ja-v1.5（実験・Focus/語彙）', experimental: true },
   ];
   const currentModel = whisper.model || 'base';
+  const haasVocabText = whisper.haas_vocabulary_text != null
+    ? whisper.haas_vocabulary_text
+    : '話者甲=話者甲\n話者乙=話者乙,rom';
+  const haasMode = whisper.haas_mode || '';
   const modelOptions = models.map((model) => `
-    <option value="${escapeHtml(model.id)}" ${currentModel === model.id ? 'selected' : ''}>
-      ${escapeHtml(model.label || model.id)}${model.experimental ? '' : ''}
+    <option
+      value="${escapeHtml(model.id)}"
+      ${currentModel === model.id ? 'selected' : ''}
+      ${model.disabled ? 'disabled' : ''}
+    >
+      ${escapeHtml(model.label || model.id)}${model.disabled ? '（選択不可）' : ''}
     </option>
   `).join('');
   const legacyOption = whisper.legacy_model
@@ -2346,19 +2418,39 @@ async function renderWhisperSettings() {
       <span>共通初期プロンプト（トラック未指定時の既定・空欄で無効。名前列挙は効きにくい）</span>
       <textarea data-whisper-field="initial_prompt" rows="3" maxlength="500">${escapeHtml(initialPrompt)}</textarea>
     </label>
+    <label class="settings-field">
+      <span>Haas 書き方モード</span>
+      <select data-whisper-field="haas_mode">
+        <option value="" ${!haasMode ? 'selected' : ''}>既定</option>
+        <option value="verbatim" ${haasMode === 'verbatim' ? 'selected' : ''}>verbatim（忠実）</option>
+        <option value="intended" ${haasMode === 'intended' ? 'selected' : ''}>intended（意図）</option>
+      </select>
+    </label>
+    <label class="settings-field settings-field--wide">
+      <span>Haas カスタム語彙（1行1語・表記=読み1,読み2。ゲーム名もここに追加）</span>
+      <textarea data-whisper-field="haas_vocabulary" rows="4" maxlength="4000">${escapeHtml(haasVocabText)}</textarea>
+    </label>
     <p class="notice settings-field--wide">単語タイムスタンプ ON 時のみ幻覚抑制が効きます。フル尺では文脈連鎖オフ＋単語時刻が既定です。被りで字幕が抜けるときはクロストーク音量差を上げるか除外を OFF に。</p>
     <p class="notice settings-field--wide">Cohere Transcribe は実験オプションです。選択後に「モデルを導入」が必要（transformers / 重み取得）。VAD・初期プロンプトは Cohere 経路では使いません。</p>
+    <p class="notice settings-field--wide">Haas-ja-v1.5 は一時停止中です（ONNX Runtime＋専用 venv へ切り替え予定）。Cohere 用のシステム Python への pip は行いません。スモーク比較で問題なければ再有効化します。Focus 声登録・語彙 UI はそのまま残しています。</p>
     <p class="notice settings-field--wide">
       導入状態: ${whisper.model_ready
     ? '導入済み'
-    : `未導入または失敗${whisper.model_detail ? `（${escapeHtml(whisper.model_detail)}）` : ''}。初期セットアップまたは下の再実行から導入`}
+    : `未導入または失敗${whisper.model_detail ? `（${escapeHtml(whisper.model_detail)}）` : ''}。下の「選択モデルを導入」から取得`}
       <br>
       GPU: ${whisper.cuda_ok ? escapeHtml(whisper.cuda_detail || '利用可') : escapeHtml(whisper.cuda_detail || '利用不可（CPU）')}
       ${whisper.cuda_ok ? '' : `<br><strong>注意:</strong> デバイス検出だけでは不十分です。Windows では <code>cublas64_12.dll</code>（CUDA 12 cuBLAS）が PATH に必要です。無い場合は CPU になります。`}
     </p>
+    <div class="settings-field settings-field--wide whisper-model-actions">
+      <button type="button" class="btn btn--primary" id="install-whisper-model">選択モデルを導入</button>
+      <span class="notice">上で選んだモデルを保存してから取得します（ネット必須。Haas / Cohere は時間がかかります）。</span>
+    </div>
     <p class="notice settings-field--wide">導入済みモデル</p>
     ${installedHtml}
   `;
+  container.querySelector('#install-whisper-model')?.addEventListener('click', () => {
+    installSelectedWhisperModel();
+  });
   container.querySelectorAll('[data-delete-model]').forEach((button) => {
     button.addEventListener('click', async () => {
       const model = button.dataset.deleteModel;
@@ -2371,8 +2463,53 @@ async function renderWhisperSettings() {
       }
       document.querySelector('#profile-message').textContent = `${model} を削除しました。`;
       await renderWhisperSettings();
+      await renderSidebarStatus();
     });
   });
+}
+
+async function installSelectedWhisperModel() {
+  const message = document.querySelector('#profile-message');
+  const button = document.querySelector('#install-whisper-model');
+  const form = readWhisperForm();
+  const model = String(form.model || '').trim() || 'base';
+  const selectedMeta = (await window.soHighlight.getWhisperSettings())?.models
+    ?.find((item) => item.id === model);
+  if (selectedMeta?.disabled) {
+    message.textContent = selectedMeta.disabledReason
+      || 'このモデルは現在導入できません。';
+    return;
+  }
+  if (button) {
+    button.disabled = true;
+  }
+  message.textContent = `「${model}」を導入しています（初回や実験モデルは時間がかかることがあります）…`;
+  try {
+    const saved = await window.soHighlight.updateWhisperSettings(form);
+    if (!saved?.ok) {
+      message.textContent = saved?.message || '設定の保存に失敗しました';
+      return;
+    }
+    const result = await window.soHighlight.installWhisper();
+    if (!result?.ok) {
+      message.textContent = result?.message || 'モデル導入に失敗しました';
+      await renderWhisperSettings();
+      await renderSidebarStatus();
+      return;
+    }
+    message.textContent = `「${model}」の導入が完了しました。`;
+    await renderWhisperSettings();
+    await renderSidebarStatus();
+  } catch (error) {
+    message.textContent = error.message || 'モデル導入に失敗しました';
+    await renderWhisperSettings();
+    await renderSidebarStatus();
+  } finally {
+    const nextButton = document.querySelector('#install-whisper-model');
+    if (nextButton) {
+      nextButton.disabled = false;
+    }
+  }
 }
 
 function readWhisperForm() {

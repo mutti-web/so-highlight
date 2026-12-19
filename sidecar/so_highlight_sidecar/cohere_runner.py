@@ -140,6 +140,10 @@ class CohereBackend:
         no_speech_threshold: float | None = None,
         log_prob_threshold: float | None = None,
         on_segment: Callable[[float], None] | None = None,
+        speaker: Any = None,
+        enrollment_wav: str | None = None,
+        vocabulary: Any = None,
+        mode: str | None = None,
     ) -> list[dict[str, Any]]:
         del (
             vad_filter,
@@ -151,6 +155,10 @@ class CohereBackend:
             compression_ratio_threshold,
             no_speech_threshold,
             log_prob_threshold,
+            speaker,
+            enrollment_wav,
+            vocabulary,
+            mode,
         )
         lang = (language or "ja").strip().lower()
         if lang in {"japanese", "jp"}:

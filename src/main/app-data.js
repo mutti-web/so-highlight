@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const APP_DIRECTORIES = ['profiles', 'jobs', 'models', 'cache', 'logs'];
+const APP_DIRECTORIES = ['profiles', 'jobs', 'models', 'cache', 'logs', 'enrollments'];
 
 function createDefaultConfig({ outputDir }) {
   return {
@@ -70,6 +70,11 @@ function createDefaultConfig({ outputDir }) {
       hallucination_silence_threshold: 2.0,
       initial_prompt:
         'ゲーム実況の会話です。感嘆詞：あ、えっ、やばい、マジ、うそ。表記統一：笑、草。',
+      haas_vocabulary: [
+        { text: '話者甲', readings: ['話者甲'] },
+        { text: '話者乙', readings: ['話者乙', 'rom'] },
+      ],
+      haas_mode: null,
       api_enabled: false,
       api_key_ref: null,
     },
