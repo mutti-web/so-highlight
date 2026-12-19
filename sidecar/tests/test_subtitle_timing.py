@@ -1,24 +1,6 @@
-"""Tests for Cohere Transcribe helper utilities."""
+"""Tests for shared subtitle timing helpers."""
 
-from so_highlight_sidecar.cohere_runner import (
-    extract_timed_chunks,
-    is_cohere_model,
-    resolve_cohere_hf_id,
-)
 from so_highlight_sidecar.subtitle_timing import normalize_timed_chunks, words_to_segments
-
-
-def test_is_cohere_model():
-    assert is_cohere_model("cohere-transcribe-2.0-nano")
-    assert is_cohere_model("cohere-transcribe-2.0")
-    assert not is_cohere_model("large-v3-turbo")
-    assert not is_cohere_model("base")
-
-
-def test_resolve_cohere_hf_id():
-    assert resolve_cohere_hf_id("cohere-transcribe-2.0-nano") == (
-        "CohereLabs/cohere-transcribe-2.0-nano"
-    )
 
 
 def test_words_to_segments_groups_by_gap():
@@ -68,26 +50,3 @@ def test_normalize_timed_chunks_fixes_rewind():
     ]
     fixed = normalize_timed_chunks(chunks, min_dur_sec=0.1)
     assert fixed[1]["timestamp"][0] >= fixed[0]["timestamp"][1] - 0.05
-
-
-def test_extract_timed_chunks_flattens():
-    timestamps = [
-        {"chunks": [{"text": "あ", "timestamp": (0.0, 0.2)}]},
-        {"chunks": [{"text": "い", "timestamp": (1.0, 1.2)}]},
-    ]
-    chunks = extract_timed_chunks(timestamps)
-    assert len(chunks) == 2
-
-
-def test_create_backend_routes_cohere_to_stub_when_forced(monkeypatch):
-    import os
-
-    from so_highlight_sidecar import whisper_runner
-
-    monkeypatch.setenv("SO_HIGHLIGHT_WHISPER_STUB", "1")
-    backend, meta = whisper_runner.create_whisper_backend(
-        {"model": "cohere-transcribe-2.0-nano", "device": "cpu"}
-    )
-    assert meta["backend"] == "StubWhisper"
-    assert isinstance(backend, whisper_runner.StubWhisper)
-    os.environ.pop("SO_HIGHLIGHT_WHISPER_STUB", None)

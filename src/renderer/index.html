@@ -61,7 +61,7 @@
             </button>
             <div id="settings-nav-sub" class="nav-sub" hidden>
               <button type="button" class="nav-sub__item" data-settings-nav="analyze">解析</button>
-              <button type="button" class="nav-sub__item" data-settings-nav="whisper">Whisper</button>
+              <button type="button" class="nav-sub__item" data-settings-nav="whisper">文字起こし</button>
               <button type="button" class="nav-sub__item" data-settings-nav="export">書き出し</button>
               <button type="button" class="nav-sub__item" data-settings-nav="ingest">取り込み</button>
               <button type="button" class="nav-sub__item" data-settings-nav="app">アプリ</button>
@@ -72,12 +72,12 @@
           <p class="sidebar__status-title">サイドカーの状態</p>
           <ul>
             <li><span class="dot" data-key="ffmpeg"></span>FFmpeg</li>
-            <li><span class="dot" data-key="whisper"></span>Whisper</li>
+            <li><span class="dot" data-key="whisper"></span>文字起こし</li>
             <li><span class="dot" data-key="sidecar"></span>Python <span id="sidebar-python-label">—</span></li>
           </ul>
           <div id="runtime-monitor" class="runtime-monitor" hidden>
             <p class="runtime-monitor__title">処理モニタ</p>
-            <p class="runtime-monitor__row"><span>Whisper</span> <strong id="runtime-whisper">—</strong></p>
+            <p class="runtime-monitor__row"><span>文字起こし</span> <strong id="runtime-whisper">—</strong></p>
             <p class="runtime-monitor__row"><span>Encode</span> <strong id="runtime-encode">—</strong></p>
           </div>
         </div>
@@ -168,7 +168,7 @@
 
           <nav class="settings-tabs" role="tablist" aria-label="設定カテゴリ">
             <button type="button" class="settings-tab is-active" role="tab" aria-selected="true" data-settings-tab="analyze" id="settings-tab-analyze" aria-controls="settings-panel-analyze">解析</button>
-            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="whisper" id="settings-tab-whisper" aria-controls="settings-panel-whisper">Whisper</button>
+            <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="whisper" id="settings-tab-whisper" aria-controls="settings-panel-whisper">文字起こし</button>
             <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="export" id="settings-tab-export" aria-controls="settings-panel-export">書き出し</button>
             <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="ingest" id="settings-tab-ingest" aria-controls="settings-panel-ingest">取り込み</button>
             <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="app" id="settings-tab-app" aria-controls="settings-panel-app">アプリ</button>
@@ -184,7 +184,7 @@
             >
               <article class="card card--muted">
                 <h2>プロファイル</h2>
-                <p class="notice">取り込みは「取り込み既定」を使います。トラックや解析パラメータはこのプロファイルに保存されます。</p>
+                <p class="notice">トラックと解析条件は、このプロファイルに保存されます。</p>
                 <div class="profile-manager">
                   <ul id="profile-list" class="profile-list" aria-label="プロファイル一覧"></ul>
                   <label class="settings-field">
@@ -204,7 +204,7 @@
               </article>
               <article class="card">
                 <h2>解析トラック</h2>
-                <p class="notice">保存後の新規解析／再解析から反映されます。表示色は保存直後から確認画面に反映されます。</p>
+                <p class="notice">色以外の変更は、次の解析から反映されます。</p>
                 <div id="profile-tracks" class="profile-tracks"></div>
               </article>
               <article class="card">
@@ -222,7 +222,7 @@
               hidden
             >
               <article class="card">
-                <h2>Whisper</h2>
+                <h2>文字起こし</h2>
                 <div id="whisper-settings" class="settings-grid"></div>
                 <button id="reopen-setup" type="button" class="btn btn--ghost">初期セットアップを再実行</button>
               </article>
@@ -245,7 +245,7 @@
               </article>
               <article class="card">
                 <h2>ハイライト説明</h2>
-                <p class="notice">候補タイトルに使う説明文の形式です。ジョブ一覧を開き直すと反映されます（再解析不要）。</p>
+                <p class="notice">ジョブ一覧を開き直すと反映されます。再解析は不要です。</p>
                 <div id="highlight-description-settings" class="settings-grid"></div>
               </article>
             </div>

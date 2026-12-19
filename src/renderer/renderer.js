@@ -74,6 +74,7 @@ const uiState = {
   defaultProfileId: 'default',
   settingsTab: 'analyze',
   showRuntimeMonitor: true,
+  asrEngine: 'whisper',
   review: {
     jobId: null,
     baseline: [],
@@ -440,6 +441,9 @@ function setSettingsTab(tabId) {
   document.querySelectorAll('[data-settings-nav]').forEach((button) => {
     button.classList.toggle('is-active', button.dataset.settingsNav === next);
   });
+
+  const selectedModel = document.querySelector('[data-whisper-field="model"]')?.value;
+  applyAsrEngineVisibility(selectedModel ? asrEngineKind(selectedModel) : uiState.asrEngine);
 }
 
 async function leaveReviewIfNeeded() {
@@ -1749,10 +1753,15 @@ async function renderProfileSettings() {
   const defaultSelect = document.querySelector('#profile-default-select');
   const deleteButton = document.querySelector('#profile-delete');
 
-  const [profiles, watch] = await Promise.all([
+  const [profiles, watch, whisper] = await Promise.all([
     window.soHighlight.listProfiles(),
     window.soHighlight.getWatchConfig(),
+    window.soHighlight.getWhisperSettings(),
   ]);
+  const selectedModel = document.querySelector('[data-whisper-field="model"]')?.value
+    || whisper?.model
+    || 'base';
+  uiState.asrEngine = asrEngineKind(selectedModel);
   uiState.defaultProfileId = watch?.default_profile_id || 'default';
   if (!profiles.some((item) => item.id === uiState.settingsProfileId)) {
     uiState.settingsProfileId = uiState.defaultProfileId;
@@ -1850,24 +1859,24 @@ async function renderProfileSettings() {
             title="半角英数とアンダースコア。SRTファイル名に使います"
           >
         </div>
-        <div class="settings-field profile-track-prompt">
+        <div class="settings-field profile-track-prompt" data-asr-engines="whisper">
           <span>初期プロンプト（任意・このトラック）</span>
           <input
             type="text"
             data-prompt-for="${track}"
             value="${escapeHtml(prompt)}"
             maxlength="500"
-            placeholder="空欄なら共通 Whisper プロンプト"
+            placeholder="空欄なら共通プロンプト"
             aria-label="トラック ${track} の初期プロンプト"
           >
         </div>
-        <div class="settings-field profile-track-haas">
+        <div class="settings-field profile-track-haas" data-asr-engines="haas">
           <span>Haas Focus（話者の声・単独 0.5〜60秒）</span>
           <div class="profile-track-haas__row">
             <span class="profile-track-haas__status">${
               enrollLabel
                 ? escapeHtml(`登録済: ${enrollLabel}`)
-                : '未登録（マイク分離の漏れ時に対象話者を追う）'
+                : '未登録'
             }</span>
             <button
               type="button"
@@ -1980,13 +1989,14 @@ async function renderProfileSettings() {
         <option value="loose" ${crosstalkMode === 'loose' ? 'selected' : ''}>loose（音量差が大きいときだけ落とす）</option>
       </select>
     </label>
-    <p class="notice settings-field--wide">strict は同時発話の小さい声も消えます。対談で被りを残したいときは loose。</p>
+    <p class="notice settings-field--wide">strict は被りも落とします。対談で残すなら loose。</p>
     <label class="settings-field settings-field--wide">
       <span>リアクション辞書（1行: パターン[TAB]重み）</span>
       <textarea data-profile-field="reaction_words" rows="8">${escapeHtml(reactionText)}</textarea>
     </label>
-    <p class="notice settings-field--wide">正規表現可。空行と # 始まりは無視。例: やば|ヤバ&#9;2</p>
+    <p class="notice settings-field--wide">正規表現可。例: やば|ヤバ&#9;2</p>
   `;
+  applyAsrEngineVisibility(uiState.asrEngine);
 }
 
 function readProfileForm() {
@@ -2210,7 +2220,7 @@ async function renderExportSettings() {
       <span>Resolve FPS</span>
       <input type="number" data-export-field="resolve_fps" value="${escapeHtml(settings.resolve_fps ?? 60)}" min="1" max="240" step="0.01">
     </label>
-    <p class="notice settings-field--wide">元動画の FPS に合わせてください（60fps 収録なら 60）。マーカーに使います。</p>
+    <p class="notice settings-field--wide">収録 FPS に合わせてください。マーカーに使います。</p>
     <label class="settings-field settings-field--check">
       <span>Resolve マーカー（EDL + CSV）</span>
       <input type="checkbox" data-export-field="export_resolve_markers" ${settings.export_resolve_markers !== false ? 'checked' : ''}>
@@ -2219,7 +2229,7 @@ async function renderExportSettings() {
       <span>フル尺 CSV も出力</span>
       <input type="checkbox" data-export-field="export_full_csv" ${settings.export_full_csv ? 'checked' : ''}>
     </label>
-    <p class="notice settings-field--wide">Resolve 字幕は話者トラック別の <code>.srt</code>（ゲーム音以外）。確認画面のタイトルフォルダへ <code>source_full_{name}.srt</code> / <code>source_markers.edl</code> / <code>highlight/</code> を出します。色は Inspector の Track で指定。</p>
+    <p class="notice settings-field--wide">話者別 SRT とマーカーは、確認画面のタイトルフォルダへ出します。</p>
   `;
 }
 
@@ -2312,6 +2322,25 @@ async function saveIngestSettings() {
   return true;
 }
 
+function asrEngineKind(modelId) {
+  const id = String(modelId || '').trim().toLowerCase();
+  if (id.startsWith('haas-ja') || id.startsWith('third-intelligence/haas-ja')) {
+    return 'haas';
+  }
+  return 'whisper';
+}
+
+function applyAsrEngineVisibility(engine) {
+  const kind = engine || uiState.asrEngine || 'whisper';
+  uiState.asrEngine = kind;
+  document.querySelectorAll('[data-asr-engines]').forEach((element) => {
+    const allowed = String(element.dataset.asrEngines || '')
+      .split(/\s+/)
+      .filter(Boolean);
+    element.hidden = allowed.length > 0 && !allowed.includes(kind);
+  });
+}
+
 async function renderWhisperSettings() {
   const container = document.querySelector('#whisper-settings');
   const whisper = await window.soHighlight.getWhisperSettings();
@@ -2329,9 +2358,7 @@ async function renderWhisperSettings() {
     { id: 'large-v3', label: 'Large v3（最高精度・重い）' },
     { id: 'base', label: 'Base（軽量・CPU向け）' },
     { id: 'tiny', label: 'Tiny（動作確認）' },
-    { id: 'cohere-transcribe-2.0-nano', label: 'Cohere Transcribe 2 Nano（実験・軽量）', experimental: true },
-    { id: 'cohere-transcribe-2.0', label: 'Cohere Transcribe 2（実験・高精度）', experimental: true },
-    { id: 'haas-ja-v1.5', label: 'Haas-ja-v1.5（実験・Focus/語彙）', experimental: true },
+    { id: 'haas-ja-v1.5', label: 'Haas-ja-v1.5（Focus/語彙）', experimental: true },
   ];
   const currentModel = whisper.model || 'base';
   const haasVocabText = whisper.haas_vocabulary_text != null
@@ -2355,7 +2382,7 @@ async function renderWhisperSettings() {
     ? '<p class="notice settings-field--wide">導入済みモデルはまだありません。</p>'
     : `<div class="settings-field--wide installed-models">${installed.map((item) => `
         <div class="installed-model-row">
-          <span>${escapeHtml(item.id)}${item.ready ? '' : '（未完了）'}${item.id === currentModel ? ' · 選択中' : ''}</span>
+          <span>${escapeHtml(item.id)}${item.retired ? '（削除のみ）' : ''}${item.ready ? '' : '（未完了）'}${item.id === currentModel ? ' · 選択中' : ''}</span>
           <button
             type="button"
             class="btn btn--ghost btn--icon-only"
@@ -2366,11 +2393,10 @@ async function renderWhisperSettings() {
           >${window.soIcons.html('trash')}</button>
         </div>
       `).join('')}</div>`;
+  const cudaWarning = !whisper.cuda_ok
+    ? `<br><strong>注意:</strong> Windows では CUDA 利用に <code>cublas64_12.dll</code> が PATH に必要です。無い場合は CPU になります。`
+    : '';
   container.innerHTML = `
-    <label class="settings-field">
-      <span>バックエンド</span>
-      <input type="text" value="${escapeHtml(whisper.backend || 'local')}" readonly>
-    </label>
     <label class="settings-field">
       <span>モデル</span>
       <select data-whisper-field="model">
@@ -2386,7 +2412,7 @@ async function renderWhisperSettings() {
         <option value="cpu" ${whisper.device === 'cpu' ? 'selected' : ''}>CPU</option>
       </select>
     </label>
-    <label class="settings-field">
+    <label class="settings-field" data-asr-engines="whisper">
       <span>compute_type</span>
       <select data-whisper-field="compute_type">
         <option value="auto" ${!whisper.compute_type || whisper.compute_type === 'auto' ? 'selected' : ''}>自動</option>
@@ -2394,60 +2420,62 @@ async function renderWhisperSettings() {
         <option value="int8" ${whisper.compute_type === 'int8' ? 'selected' : ''}>int8</option>
       </select>
     </label>
-    <label class="settings-field">
+    <label class="settings-field" data-asr-engines="whisper">
       <span>言語</span>
       <input type="text" data-whisper-field="language" value="${escapeHtml(whisper.language || 'ja')}">
     </label>
-    <label class="settings-field">
+    <label class="settings-field" data-asr-engines="whisper">
       <span>VAD（無音・ノイズ抑制）</span>
       <input type="checkbox" data-whisper-field="vad_filter" ${vadOn ? 'checked' : ''}>
     </label>
-    <label class="settings-field">
+    <label class="settings-field" data-asr-engines="whisper">
       <span>VAD閾値 (0〜1)</span>
       <input type="number" data-whisper-field="vad_threshold" min="0" max="1" step="0.05" value="${escapeHtml(vadThreshold)}">
     </label>
-    <label class="settings-field">
+    <label class="settings-field" data-asr-engines="whisper">
       <span>単語タイムスタンプ（字幕の時刻精度）</span>
       <input type="checkbox" data-whisper-field="word_timestamps" ${wordTimestamps ? 'checked' : ''}>
     </label>
-    <label class="settings-field">
+    <label class="settings-field" data-asr-engines="whisper">
       <span>幻覚抑制・無音秒 (0で無効)</span>
       <input type="number" data-whisper-field="hallucination_silence_threshold" min="0" max="30" step="0.5" value="${escapeHtml(halluSilence)}">
     </label>
-    <label class="settings-field settings-field--wide">
-      <span>共通初期プロンプト（トラック未指定時の既定・空欄で無効。名前列挙は効きにくい）</span>
+    <label class="settings-field settings-field--wide" data-asr-engines="whisper">
+      <span>共通初期プロンプト（空欄で無効）</span>
       <textarea data-whisper-field="initial_prompt" rows="3" maxlength="500">${escapeHtml(initialPrompt)}</textarea>
     </label>
-    <label class="settings-field">
-      <span>Haas 書き方モード</span>
+    <label class="settings-field" data-asr-engines="haas">
+      <span>書き方モード</span>
       <select data-whisper-field="haas_mode">
         <option value="" ${!haasMode ? 'selected' : ''}>既定</option>
         <option value="verbatim" ${haasMode === 'verbatim' ? 'selected' : ''}>verbatim（忠実）</option>
         <option value="intended" ${haasMode === 'intended' ? 'selected' : ''}>intended（意図）</option>
       </select>
     </label>
-    <label class="settings-field settings-field--wide">
-      <span>Haas カスタム語彙（1行1語・表記=読み1,読み2。ゲーム名もここに追加）</span>
+    <label class="settings-field settings-field--wide" data-asr-engines="haas">
+      <span>カスタム語彙（1行1語・表記=読み1,読み2）</span>
       <textarea data-whisper-field="haas_vocabulary" rows="4" maxlength="4000">${escapeHtml(haasVocabText)}</textarea>
     </label>
-    <p class="notice settings-field--wide">単語タイムスタンプ ON 時のみ幻覚抑制が効きます。フル尺では文脈連鎖オフ＋単語時刻が既定です。被りで字幕が抜けるときはクロストーク音量差を上げるか除外を OFF に。</p>
-    <p class="notice settings-field--wide">Cohere Transcribe は実験オプションです。選択後に「モデルを導入」が必要（transformers / 重み取得）。VAD・初期プロンプトは Cohere 経路では使いません。</p>
-    <p class="notice settings-field--wide">Haas-ja-v1.5 は ONNX（専用 venv）です。導入時に Python 3.11/3.12 で別 venv を作り、Cohere 用のシステム Python には触れません。初回はリポジトリ取得＋ONNX 重み DL で時間がかかります。Focus はプロファイルの声登録、語彙は上の Haas カスタム語彙を使います。</p>
+    <p class="notice settings-field--wide" data-asr-engines="haas">声の登録は解析タブの各トラックで行います。</p>
     <p class="notice settings-field--wide">
       導入状態: ${whisper.model_ready
     ? '導入済み'
-    : `未導入または失敗${whisper.model_detail ? `（${escapeHtml(whisper.model_detail)}）` : ''}。下の「選択モデルを導入」から取得`}
+    : `未導入${whisper.model_detail ? `（${escapeHtml(whisper.model_detail)}）` : ''}`}
       <br>
       GPU: ${whisper.cuda_ok ? escapeHtml(whisper.cuda_detail || '利用可') : escapeHtml(whisper.cuda_detail || '利用不可（CPU）')}
-      ${whisper.cuda_ok ? '' : `<br><strong>注意:</strong> デバイス検出だけでは不十分です。Windows では <code>cublas64_12.dll</code>（CUDA 12 cuBLAS）が PATH に必要です。無い場合は CPU になります。`}
+      <span data-asr-engines="whisper">${cudaWarning}</span>
     </p>
     <div class="settings-field settings-field--wide whisper-model-actions">
       <button type="button" class="btn btn--primary" id="install-whisper-model">選択モデルを導入</button>
-      <span class="notice">上で選んだモデルを保存してから取得します（ネット必須。Haas / Cohere は時間がかかります）。</span>
+      <span class="notice" ${whisper.model_ready ? 'hidden' : ''}>未導入のモデルはネット経由で取得します。</span>
     </div>
-    <p class="notice settings-field--wide">導入済みモデル</p>
+    <p class="settings-field--wide settings-list-label">導入済みモデル</p>
     ${installedHtml}
   `;
+  applyAsrEngineVisibility(asrEngineKind(currentModel));
+  container.querySelector('[data-whisper-field="model"]')?.addEventListener('change', (event) => {
+    applyAsrEngineVisibility(asrEngineKind(event.target.value));
+  });
   container.querySelector('#install-whisper-model')?.addEventListener('click', () => {
     installSelectedWhisperModel();
   });
@@ -2535,12 +2563,12 @@ async function renderUiSettings() {
       <span>サイドバーに処理モニタを表示</span>
       <input type="checkbox" data-ui-field="show_runtime_monitor" ${uiState.showRuntimeMonitor ? 'checked' : ''}>
     </label>
-    <p class="notice settings-field--wide">解析・書き出し中に、実際に使っている Whisper モデル／デバイスと映像エンコーダを左下に表示します。</p>
+    <p class="notice settings-field--wide">解析・書き出し中のモデルとエンコーダを左下に出します。</p>
     <div class="settings-field settings-field--wide" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
       <button type="button" class="btn" id="open-diagnostics-logs">診断ログフォルダを開く</button>
       <button type="button" class="btn" id="copy-latest-diagnostics-log">最新の診断ログをコピー</button>
     </div>
-    <p class="notice settings-field--wide">解析・書き出しごとに JSONL ログを保存します（analyze_*.jsonl / export_*.jsonl）。不具合時は「最新の診断ログをコピー」して共有してください（パスは既定でファイル名のみ）。</p>
+    <p class="notice settings-field--wide">不具合時は最新の診断ログをコピーして共有できます。</p>
   `;
   container.querySelector('#open-diagnostics-logs')?.addEventListener('click', async () => {
     const result = await window.soHighlight.openDiagnosticsLogsFolder();
@@ -2654,6 +2682,7 @@ async function saveWhisperSettings() {
     return false;
   }
   await renderWhisperSettings();
+  await renderProfileSettings();
   await renderSidebarStatus();
   return true;
 }
@@ -2679,7 +2708,6 @@ async function renderHighlightDescriptionSettings() {
       <span>先頭に候補IDを付ける（例: c01: …）</span>
       <input type="checkbox" data-highlight-field="id_prefix" ${settings.id_prefix ? 'checked' : ''}>
     </label>
-    <p class="notice">ジョブ一覧を開くだけで説明文は設定どおりに更新されます。再解析は不要です。</p>
   `;
 }
 
@@ -2783,11 +2811,10 @@ const WIZARD_MODELS = [
   { id: 'base', title: 'Base', desc: '軽量。初回導入向け。', recommended: true },
   { id: 'large-v3-turbo', title: 'Large v3 Turbo', desc: '高精度・GPU向け。容量大。' },
   { id: 'tiny', title: 'Tiny', desc: '動作確認向け。' },
-  { id: 'cohere-transcribe-2.0-nano', title: 'Cohere Nano', desc: '実験。時刻付き・別エンジン。' },
   {
     id: 'haas-ja-v1.5',
     title: 'Haas-ja-v1.5 ONNX',
-    desc: '実験。専用 venv（要 Python 3.11/3.12 推奨）。Focus/語彙。初回重い。',
+    desc: '専用 venv（要 Python 3.11/3.12 推奨）。Focus/語彙。初回重い。',
   },
 ];
 
@@ -2861,8 +2888,8 @@ function renderWizardBody() {
       </div>
       <p>状態: ${runtime.whisper_model_ok ? '導入済み' : '未導入'}</p>
       <p class="notice">${selectedIsHaas
-    ? 'Haas は専用 venv に入れます（Cohere 用の Python には触りません）。Python 3.11/3.12 があると確実です。無い場合は検出できた 3.11+ で試します。要ネット・初回は重いです。'
-    : 'Whisper / Cohere 導入時、必要なら依存を自動で pip 取得します（要ネット）。失敗時は手動で <code>python -m pip install faster-whisper</code> 等を実行してください。'}</p>
+    ? 'Haas は専用 venv に入れます。Python 3.11/3.12 があると確実です。無い場合は検出できた 3.11+ で試します。要ネット・初回は重いです。'
+    : 'Whisper 導入時、必要なら依存を自動で pip 取得します（要ネット）。失敗時は手動で <code>python -m pip install faster-whisper</code> 等を実行してください。'}</p>
       <button id="wizard-install-model" type="button" class="btn btn--primary">選択モデルを導入</button>
     `;
     body.querySelectorAll('[data-wizard-model]').forEach((button) => {

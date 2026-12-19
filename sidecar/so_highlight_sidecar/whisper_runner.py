@@ -642,49 +642,17 @@ def create_whisper_backend(
                 "device_fallback_reason": str(haas_error),
             }
 
-    # Cohere Transcribe 2（実験オプション）
-    from .cohere_runner import CohereBackend, is_cohere_model
-
-    if is_cohere_model(model_name):
-        try:
-            _emit("info", "cohere_model_load_start", model=model_name, device=device)
-            backend = CohereBackend(
-                model_id=model_name,
-                model_path=str(model_path) if model_path else None,
-                device=device,
-            )
-            _emit(
-                "info",
-                "cohere_model_load_end",
-                model=model_name,
-                device=backend.device,
-                compute_type=backend.compute_type,
-            )
-            return backend, {
-                "backend": "CohereBackend",
-                "stub_reason": None,
-                "device": backend.device,
-                "compute_type": backend.compute_type,
-                "device_fallback": fallback or (device == "cuda" and backend.device != "cuda"),
-                "device_fallback_reason": (
-                    "CUDA 指定だが torch.cuda 不可のため CPU"
-                    if device == "cuda" and backend.device != "cuda"
-                    else None
-                ),
-                "cuda_runtime": None,
-                "cuda_compute_types": [],
-            }
-        except Exception as cohere_error:  # noqa: BLE001
-            reason = f"Cohere 初期化失敗: {cohere_error}"
-            _emit("warn", "cohere_model_load_failed", error=str(cohere_error))
-            return StubWhisper(reason), {
-                "backend": "StubWhisper",
-                "stub_reason": reason,
-                "device": "cpu",
-                "compute_type": "float32",
-                "device_fallback": True,
-                "device_fallback_reason": str(cohere_error),
-            }
+    if str(model_name).startswith("cohere-transcribe"):
+        reason = "Cohere は利用できません。Haas または Whisper を選んでください。"
+        _emit("warn", "cohere_model_retired", model=model_name)
+        return StubWhisper(reason), {
+            "backend": "StubWhisper",
+            "stub_reason": reason,
+            "device": "cpu",
+            "compute_type": "float32",
+            "device_fallback": True,
+            "device_fallback_reason": reason,
+        }
 
     runtime = cuda_runtime_detail()
     _emit(

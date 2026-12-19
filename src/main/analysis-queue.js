@@ -10,9 +10,28 @@ const { attachHighlightDescriptions } = require('./highlight-description');
 const { refreshJobsWithDescriptions } = require('./job-descriptions');
 const { createAnalyzeLog } = require('./diagnostics-log');
 const { isCancelError } = require('./process-tree');
+const { migrateRetiredAsrModel } = require('./whisper-models');
 
 function nowIso() {
   return new Date().toISOString();
+}
+
+function migrateSnapshotWhisperModel(snapshot, modelsDir) {
+  if (!snapshot?.whisper?.model) {
+    return snapshot;
+  }
+  const modelName = migrateRetiredAsrModel(snapshot.whisper.model);
+  if (modelName === snapshot.whisper.model) {
+    return snapshot;
+  }
+  return {
+    ...snapshot,
+    whisper: {
+      ...snapshot.whisper,
+      model: modelName,
+      model_path: modelsDir ? path.join(modelsDir, modelName) : snapshot.whisper.model_path,
+    },
+  };
 }
 
 class AnalysisQueue {
@@ -268,7 +287,7 @@ class AnalysisQueue {
 
     job.status = 'analyzing';
     job.profile_name = profile.name;
-    const modelName = config.whisper?.model || 'base';
+    const modelName = migrateRetiredAsrModel(config.whisper?.model || 'base');
     const modelPath = this.modelsDir
       ? path.join(this.modelsDir, modelName)
       : null;
@@ -446,6 +465,7 @@ class AnalysisQueue {
         this.emit('jobs-changed');
       };
 
+      job.settings_snapshot = migrateSnapshotWhisperModel(job.settings_snapshot, this.modelsDir);
       const response = await this.sidecar.request('analyze', {
         source: job.source,
         media: job.media,
@@ -627,7 +647,7 @@ class AnalysisQueue {
           this.profilesDir,
           job.profile_id || config.watch.default_profile_id || 'default',
         );
-        const modelName = config.whisper?.model || 'base';
+        const modelName = migrateRetiredAsrModel(config.whisper?.model || 'base');
         const modelPath = this.modelsDir
           ? path.join(this.modelsDir, modelName)
           : null;
@@ -674,6 +694,7 @@ class AnalysisQueue {
         this.emit('jobs-changed');
       };
 
+      job.settings_snapshot = migrateSnapshotWhisperModel(job.settings_snapshot, this.modelsDir);
       const response = await this.sidecar.request('transcribe_full', {
         source: job.source,
         media: job.media,

@@ -1,6 +1,6 @@
 """Haas-ja-v1.5 ONNX backend (isolated venv subprocess).
 
-Never imports onnxruntime into the Cohere / Whisper sidecar process. Transcription
+Never imports onnxruntime into the Whisper sidecar process. Transcription
 runs via ``haas_onnx_worker`` under ``haas_python`` with ``haas_repo`` on PYTHONPATH.
 """
 

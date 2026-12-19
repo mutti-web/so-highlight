@@ -847,8 +847,22 @@ select {
   font-size: var(--font-body-sm);
 }
 
+.settings-field[hidden],
+.profile-track-prompt[hidden],
+.profile-track-haas[hidden],
+.notice[hidden],
+.whisper-model-actions [hidden] {
+  display: none !important;
+}
+
 .settings-field--wide {
   grid-column: 1 / -1;
+}
+
+.settings-list-label {
+  margin: 0;
+  color: var(--on-surface-variant);
+  font-size: var(--font-body-sm);
 }
 
 .settings-field textarea {

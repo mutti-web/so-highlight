@@ -8,6 +8,7 @@ const {
   resolveModelPath,
   wizardDefaultModel,
   isCohereModel,
+  migrateRetiredAsrModel,
   isHaasModel,
   isHaasInstallEnabled,
   resolveHaasHfId,
@@ -15,18 +16,17 @@ const {
   haasVocabularyToText,
 } = require('../src/main/whisper-models');
 
-test('selectable models include whisper, cohere, and haas', () => {
+test('selectable models include whisper and haas', () => {
   const ids = listSelectableModels().map((item) => item.id);
   assert.deepEqual(ids, [
     'large-v3-turbo',
     'large-v3',
     'base',
     'tiny',
-    'cohere-transcribe-2.0-nano',
-    'cohere-transcribe-2.0',
     'haas-ja-v1.5',
   ]);
   assert.equal(isSelectableModel('small'), false);
+  assert.equal(isSelectableModel('cohere-transcribe-2.0'), false);
   assert.equal(isAllowedModel('small'), true);
   assert.equal(wizardDefaultModel(), 'base');
   assert.equal(
@@ -34,6 +34,8 @@ test('selectable models include whisper, cohere, and haas', () => {
     path.join('models', 'large-v3-turbo'),
   );
   assert.equal(isCohereModel('cohere-transcribe-2.0'), true);
+  assert.equal(migrateRetiredAsrModel('cohere-transcribe-2.0-nano'), 'haas-ja-v1.5');
+  assert.equal(migrateRetiredAsrModel('base'), 'base');
   assert.equal(isHaasModel('haas-ja-v1.5'), true);
   assert.equal(isHaasInstallEnabled(), true);
   assert.equal(resolveHaasHfId('haas-ja-v1.5'), 'third-intelligence/Haas-ja-v1.5-ONNX');

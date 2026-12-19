@@ -3,7 +3,6 @@ const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const {
   isCohereModel,
-  resolveCohereHfId,
   isHaasModel,
   isHaasInstallEnabled,
   resolveHaasHfId,
@@ -154,81 +153,6 @@ print("ready", flush=True)
   }
 }
 
-async function ensureCohereDeps(pythonExecutable) {
-  const check = await runPython(pythonExecutable, [
-    '-c',
-    'import transformers, torch; print("ok")',
-  ]);
-  if (check.code === 0) {
-    return { installed: false };
-  }
-  const pip = await runPython(pythonExecutable, [
-    '-m',
-    'pip',
-    'install',
-    '--user',
-    'transformers>=5.27.0',
-    'torch',
-    'torchaudio',
-    'huggingface_hub',
-  ]);
-  if (pip.code !== 0) {
-    const detail = (pip.stderr || pip.stdout || '').trim();
-    throw new Error(
-      [
-        'Cohere Transcribe 用の Python 依存の導入に失敗しました。',
-        "python -m pip install 'transformers>=5.27.0' torch torchaudio huggingface_hub",
-        '',
-        detail || 'pip install failed',
-      ].join('\n'),
-    );
-  }
-  const recheck = await runPython(pythonExecutable, [
-    '-c',
-    'import transformers, torch; print("ok")',
-  ]);
-  if (recheck.code !== 0) {
-    throw new Error((recheck.stderr || recheck.stdout || 'transformers / torch が使えません').trim());
-  }
-  return { installed: true };
-}
-
-async function downloadCohereModel(pythonExecutable, modelName, modelDir) {
-  const hfId = resolveCohereHfId(modelName);
-  const script = `
-from pathlib import Path
-import sys
-hf_id = sys.argv[1]
-out = Path(sys.argv[2])
-out.mkdir(parents=True, exist_ok=True)
-marker = out / ".ready"
-try:
-    from huggingface_hub import snapshot_download
-    snapshot_download(repo_id=hf_id, local_dir=str(out), local_dir_use_symlinks=False)
-except Exception as error:
-    marker.write_text("error: " + str(error) + "\\n", encoding="utf-8")
-    print("install-failed", flush=True)
-    raise SystemExit(1)
-marker.write_text("ok\\n", encoding="utf-8")
-print("ready", flush=True)
-`;
-  const result = await runPython(pythonExecutable, [
-    '-c',
-    script,
-    hfId,
-    modelDir,
-  ]);
-  if (result.code !== 0) {
-    const status = readMarkerStatus(path.dirname(modelDir), path.basename(modelDir));
-    throw new Error(
-      status.detail
-      || result.stderr.trim()
-      || result.stdout.trim()
-      || 'Cohere モデル導入に失敗しました',
-    );
-  }
-}
-
 function haasVenvPythonPath(venvDir) {
   if (process.platform === 'win32') {
     return path.join(venvDir, 'Scripts', 'python.exe');
@@ -332,7 +256,7 @@ async function findHaasBootstrapPython() {
     [
       'Haas ONNX 用の Python（3.11 以上）が見つかりません（専用 venv の作成元）。',
       '`py -3.12` が "No suitable Python runtime found" のときは、3.12 が入っていません。',
-      'Cohere 用の 3.14 はそのまま残し、Python 3.12 を追加インストールしてください。',
+      '既存の Python はそのまま残し、Python 3.12 を追加インストールしてください。',
       'https://www.python.org/downloads/ （インストール時に py launcher を有効に）',
       '確認: py -0p',
       detected ? `\n検出された環境:\n${detected}` : '',
@@ -497,6 +421,10 @@ async function installWhisperModel({
   haasRepoDir = null,
   stub = process.env.SO_HIGHLIGHT_WHISPER_STUB === '1',
 }) {
+  if (isCohereModel(modelName)) {
+    throw new Error('Cohere は利用できません。導入済み一覧から削除できます。');
+  }
+
   if (stub) {
     return markWhisperModelReady(modelsDir, modelName);
   }
@@ -510,13 +438,10 @@ async function installWhisperModel({
     if (!haasVenvDir || !haasRepoDir) {
       throw new Error('Haas 導入には専用 venv / vendor パスが必要です。');
     }
-    // システム Python（Cohere）には一切 pip しない
+    // システム Python には一切 pip しない
     const venv = await ensureHaasVenv(haasVenvDir);
     await ensureHaasRepo(haasRepoDir);
     await downloadHaasOnnxModel(venv.python, modelName, modelDir);
-  } else if (isCohereModel(modelName)) {
-    await ensureCohereDeps(pythonExecutable);
-    await downloadCohereModel(pythonExecutable, modelName, modelDir);
   } else {
     await ensureFasterWhisper(pythonExecutable);
     await downloadWhisperModel(pythonExecutable, modelName, modelDir);
@@ -750,6 +675,7 @@ function listInstalledWhisperModels(modelsDir) {
         id: entry.name,
         ready: status.ready,
         detail: status.detail,
+        retired: isCohereModel(entry.name),
         path: path.join(modelsDir, entry.name),
       };
     })

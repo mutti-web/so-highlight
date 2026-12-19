@@ -9,6 +9,8 @@ const {
   isWhisperModelReady,
   markWhisperModelReady,
   formatWhisperInstallError,
+  listInstalledWhisperModels,
+  deleteWhisperModel,
 } = require('../src/main/setup');
 
 test('markWhisperModelReady creates marker file', (t) => {
@@ -88,4 +90,31 @@ test('formatWhisperInstallError explains missing faster_whisper', () => {
   const message = formatWhisperInstallError("error: No module named 'faster_whisper'");
   assert.match(message, /faster-whisper/);
   assert.match(message, /pip install/);
+});
+
+test('retired Cohere models stay listed and deletable', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'so-highlight-setup-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  markWhisperModelReady(root, 'cohere-transcribe-2.0-nano');
+  markWhisperModelReady(root, 'haas-ja-v1.5');
+
+  const listed = listInstalledWhisperModels(root);
+  const cohere = listed.find((item) => item.id === 'cohere-transcribe-2.0-nano');
+  assert.equal(cohere?.retired, true);
+  assert.equal(listed.find((item) => item.id === 'haas-ja-v1.5')?.retired, false);
+
+  await assert.rejects(
+    () => installWhisperModel({
+      modelsDir: root,
+      modelName: 'cohere-transcribe-2.0-nano',
+      stub: true,
+    }),
+    /Cohere は利用できません/,
+  );
+
+  deleteWhisperModel(root, 'cohere-transcribe-2.0-nano', { currentModel: 'haas-ja-v1.5' });
+  assert.equal(
+    listInstalledWhisperModels(root).some((item) => item.id === 'cohere-transcribe-2.0-nano'),
+    false,
+  );
 });

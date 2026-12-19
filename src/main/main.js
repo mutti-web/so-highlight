@@ -44,6 +44,7 @@ const {
   haasVocabularyToText,
   isHaasModel,
   isHaasInstallEnabled,
+  migrateRetiredAsrModel,
 } = require('./whisper-models');
 const { SidecarClient } = require('./sidecar-client');
 const { listAnalyzeLogs, readLatestAnalyzeLog } = require('./diagnostics-log');
@@ -695,6 +696,11 @@ function registerIpc() {
   });
   ipcMain.handle('whisper:get', () => {
     const config = readConfig(configPath);
+    const migratedModel = migrateRetiredAsrModel(config.whisper?.model || 'base');
+    if (config.whisper && migratedModel !== config.whisper.model) {
+      config.whisper.model = migratedModel;
+      writeConfig(configPath, config);
+    }
     const runtime = evaluateRuntime({
       ffmpeg: systemStatus.ffmpeg,
       ffprobe: systemStatus.ffprobe,
@@ -800,11 +806,11 @@ function registerIpc() {
         const current = config.whisper.model;
         if (!isSelectableModel(model) && model !== current) {
           throw new Error(
-            'モデルは large-v3-turbo / large-v3 / base / tiny / cohere-transcribe-2.0(-nano) / haas-ja-v1.5 から選んでください',
+            'モデルは large-v3-turbo / large-v3 / base / tiny / haas-ja-v1.5 から選んでください',
           );
         }
         if (isHaasModel(model) && !isHaasInstallEnabled()) {
-          throw new Error('Haas-ja-v1.5 は現在無効です。Cohere / Whisper を選んでください。');
+          throw new Error('Haas-ja-v1.5 は現在無効です。Whisper を選んでください。');
         }
         config.whisper.model = model;
       }
@@ -1142,6 +1148,11 @@ async function bootstrap() {
   configPath = appData.configPath;
   jobStore = new JobStore(appData.directories.jobs);
   const bootConfig = readConfig(configPath);
+  const migratedModel = migrateRetiredAsrModel(bootConfig.whisper?.model || 'base');
+  if (bootConfig.whisper && migratedModel !== bootConfig.whisper.model) {
+    bootConfig.whisper.model = migratedModel;
+    writeConfig(configPath, bootConfig);
+  }
   recoverInterruptedJobs(jobStore, {
     outputDir: bootConfig.export?.output_dir,
   });

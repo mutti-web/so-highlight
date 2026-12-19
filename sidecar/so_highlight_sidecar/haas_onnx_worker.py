@@ -1,4 +1,4 @@
-"""Haas ONNX worker (dedicated venv). Invoked as a subprocess — never touches Cohere Python.
+"""Haas ONNX worker (dedicated venv). Invoked as a subprocess — never touches system Python.
 
 Usage:
   python -m so_highlight_sidecar.haas_onnx_worker transcribe \\

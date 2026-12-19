@@ -26,40 +26,30 @@ const WHISPER_MODELS = [
     engine: 'whisper',
   },
   {
-    id: 'cohere-transcribe-2.0-nano',
-    label: 'Cohere Transcribe 2 Nano（実験・軽量）',
-    engine: 'cohere',
-    experimental: true,
-  },
-  {
-    id: 'cohere-transcribe-2.0',
-    label: 'Cohere Transcribe 2（実験・高精度）',
-    engine: 'cohere',
-    experimental: true,
-  },
-  {
     id: 'haas-ja-v1.5',
-    label: 'Haas-ja-v1.5 ONNX（実験・Focus/語彙）',
+    label: 'Haas-ja-v1.5 ONNX（Focus/語彙）',
     engine: 'haas',
     experimental: true,
   },
 ];
 
-/** Haas ONNX は専用 venv のみに入れる（Cohere 用システム Python には触らない） */
+/** Haas ONNX は専用 venv のみに入れる（システム Python には触らない） */
 const HAAS_INSTALL_ENABLED = true;
 
 const LEGACY_MODEL_IDS = new Set(['small']);
 
 const SELECTABLE_IDS = new Set(WHISPER_MODELS.map((item) => item.id));
 
-const COHERE_HF_IDS = {
-  'cohere-transcribe-2.0-nano': 'CohereLabs/cohere-transcribe-2.0-nano',
-  'cohere-transcribe-2.0': 'CohereLabs/cohere-transcribe-2.0',
-};
+const RETIRED_COHERE_IDS = new Set([
+  'cohere-transcribe-2.0-nano',
+  'cohere-transcribe-2.0',
+]);
 
 const HAAS_HF_IDS = {
   'haas-ja-v1.5': 'third-intelligence/Haas-ja-v1.5-ONNX',
 };
+
+const RETIRED_ASR_FALLBACK = 'haas-ja-v1.5';
 
 const DEFAULT_HAAS_VOCABULARY = [
   { text: '話者甲', readings: ['話者甲'] },
@@ -81,15 +71,15 @@ function isAllowedModel(modelId) {
 
 function isCohereModel(modelId) {
   const id = String(modelId || '').trim();
-  return Boolean(COHERE_HF_IDS[id]) || id.startsWith('cohere-transcribe');
+  return RETIRED_COHERE_IDS.has(id) || id.startsWith('cohere-transcribe');
 }
 
-function resolveCohereHfId(modelId) {
+function migrateRetiredAsrModel(modelId) {
   const id = String(modelId || '').trim();
-  if (COHERE_HF_IDS[id]) {
-    return COHERE_HF_IDS[id];
+  if (isCohereModel(id)) {
+    return RETIRED_ASR_FALLBACK;
   }
-  throw new Error(`未知の Cohere モデル: ${modelId}`);
+  return id;
 }
 
 function isHaasModel(modelId) {
@@ -208,14 +198,14 @@ function resolveModelPath(modelsDir, modelName) {
 module.exports = {
   WHISPER_MODELS,
   LEGACY_MODEL_IDS,
-  COHERE_HF_IDS,
   HAAS_HF_IDS,
   DEFAULT_HAAS_VOCABULARY,
+  RETIRED_ASR_FALLBACK,
   listSelectableModels,
   isSelectableModel,
   isAllowedModel,
   isCohereModel,
-  resolveCohereHfId,
+  migrateRetiredAsrModel,
   isHaasModel,
   isHaasInstallEnabled,
   getModelMeta,

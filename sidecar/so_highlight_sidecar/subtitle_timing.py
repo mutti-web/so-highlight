@@ -1,4 +1,4 @@
-"""Shared helpers: timed tokens → subtitle cues (Whisper / Cohere)."""
+"""Shared helpers: timed tokens → subtitle cues."""
 
 from __future__ import annotations
 
