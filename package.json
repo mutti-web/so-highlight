@@ -16,8 +16,15 @@
     "build": "electron-builder --config electron-builder.yml",
     "build:win": "electron-builder --config electron-builder.yml --win"
   },
-  "keywords": [],
-  "author": "",
+  "keywords": [
+    "youtube",
+    "streaming",
+    "highlight",
+    "video-editing",
+    "transcription",
+    "electron"
+  ],
+  "author": "mutti-web",
   "license": "MIT",
   "private": true,
   "type": "commonjs",
