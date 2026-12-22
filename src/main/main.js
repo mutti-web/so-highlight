@@ -154,6 +154,7 @@ function startWatcherIfEnabled() {
     folder: config.watch.folder,
     extensions: config.watch.extensions || ['mkv', 'mp4', 'mov'],
     recursive: false,
+    ingestExisting: Boolean(config.watch.ingest_existing_on_startup),
     onCandidate: async (filePath) => {
       const outcome = await ingestService.ingestWatched(filePath);
       maybeAnalyze(outcome);
@@ -686,6 +687,7 @@ function registerIpc() {
       }
       config.watch = next;
       writeConfig(configPath, config);
+      startWatcherIfEnabled();
       return { ok: true, watch: config.watch };
     } catch (error) {
       return {
@@ -1238,6 +1240,7 @@ async function bootstrap() {
   systemStatus = {
     appDataDir: appData.appDataDir,
     configPath: appData.configPath,
+    appVersion: app.getVersion(),
     sidecar: sidecarStatus,
     ffmpeg: tools.ffmpeg,
     ffprobe: tools.ffprobe,

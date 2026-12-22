@@ -9,6 +9,7 @@ class FolderWatcher extends EventEmitter {
     onCandidate,
     recursive = false,
     pollMs = 1500,
+    ingestExisting = false,
   }) {
     super();
     this.folder = folder;
@@ -16,6 +17,7 @@ class FolderWatcher extends EventEmitter {
     this.onCandidate = onCandidate;
     this.recursive = recursive;
     this.pollMs = pollMs;
+    this.ingestExisting = Boolean(ingestExisting);
     this.known = new Set();
     this.watcher = null;
     this.pollTimer = null;
@@ -27,15 +29,20 @@ class FolderWatcher extends EventEmitter {
       throw new Error(`監視フォルダが存在しません: ${this.folder}`);
     }
 
-    // 起動時点の既存ファイルは取り込み対象外（仕様 §3.2）
-    for (const filePath of this.#listFiles()) {
-      this.known.add(filePath);
+    // 既定では起動時点の既存ファイルを取り込み対象外にする（仕様 §3.2）
+    if (!this.ingestExisting) {
+      for (const filePath of this.#listFiles()) {
+        this.known.add(filePath);
+      }
     }
 
     this.watcher = fs.watch(this.folder, { recursive: this.recursive }, () => {
       this.#scan();
     });
     this.pollTimer = setInterval(() => this.#scan(), this.pollMs);
+    if (this.ingestExisting) {
+      this.#scan();
+    }
   }
 
   stop() {

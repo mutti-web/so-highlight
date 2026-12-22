@@ -2136,10 +2136,6 @@ async function renderExportSettings() {
       <span>出力フォルダ</span>
       <input type="text" data-export-field="output_dir" value="${escapeHtml(settings.output_dir || '')}" readonly>
     </label>
-    <label class="settings-field settings-field--wide">
-      <span>ファイル名テンプレート</span>
-      <input type="text" data-export-field="filename_template" value="${escapeHtml(settings.filename_template)}">
-    </label>
     <label class="settings-field">
       <span>映像エンコーダ</span>
       <select data-export-field="video_encoder">
@@ -2319,6 +2315,7 @@ async function saveIngestSettings() {
   }
   message.textContent = '取り込み設定を保存しました。';
   await renderIngestSettings();
+  await renderWatchConfig();
   return true;
 }
 
@@ -2748,6 +2745,10 @@ async function saveAllSettings() {
 async function renderSidebarStatus() {
   try {
     const status = await window.soHighlight.getSystemStatus();
+    const versionEl = document.querySelector('#sidebar-version');
+    if (versionEl && status.appVersion) {
+      versionEl.textContent = `v${status.appVersion}`;
+    }
     const ffmpegDot = document.querySelector('.dot[data-key="ffmpeg"]');
     const whisperDot = document.querySelector('.dot[data-key="whisper"]');
     const sidecarDot = document.querySelector('.dot[data-key="sidecar"]');
@@ -2770,7 +2771,7 @@ async function renderWatchConfig() {
   const summary = document.querySelector('#watch-summary');
   enabled.checked = Boolean(watch.enabled);
   summary.textContent = watch.folder
-    ? `監視: ${watch.enabled ? 'オン' : 'オフ'} / ${watch.folder}（直下・新規のみ）`
+    ? `監視: ${watch.enabled ? 'オン' : 'オフ'} / ${watch.folder}（直下・${watch.ingest_existing_on_startup ? '既存も含む' : '新規のみ'}）`
     : '監視: フォルダ未設定';
 }
 
