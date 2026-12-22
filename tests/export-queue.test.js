@@ -499,3 +499,64 @@ test('export uses live config.export even if settings_snapshot.export differs', 
   assert.equal(seenExportConfig.aspect_ratio, '9:16');
   assert.equal(seenExportConfig.crop_mode, 'top');
 });
+
+test('export queue rejects unwritable output dir without starting export', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'so-highlight-export-ro-'));
+  const jobsDir = path.join(root, 'jobs');
+  const outDir = path.join(root, 'out');
+  fs.mkdirSync(jobsDir);
+  fs.mkdirSync(outDir);
+  fs.chmodSync(outDir, 0o555);
+  t.after(() => {
+    fs.chmodSync(outDir, 0o755);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const store = new JobStore(jobsDir);
+  store.write({
+    schema_version: 1,
+    id: 'exp-ro',
+    status: 'ready_for_review',
+    source: { path: '/tmp/source.mkv' },
+    candidates: [
+      {
+        id: 'c01',
+        start_sec: 1,
+        end_sec: 10,
+        selected: true,
+        transcripts: [],
+      },
+    ],
+    outputs: [],
+    error: null,
+    timestamps: {
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      started_at: null,
+      finished_at: null,
+    },
+  });
+
+  let exported = false;
+  const queue = new ExportQueue({
+    jobStore: store,
+    readAppConfig: () => ({ export: { output_dir: outDir } }),
+    resolveFfmpegPath: () => '/fake/ffmpeg',
+    exportCandidateClipFn: async () => {
+      exported = true;
+      return {
+        candidate_id: 'c01',
+        path: path.join(outDir, 'clip_1.mkv'),
+        srt_path: null,
+        status: 'success',
+      };
+    },
+  });
+
+  const result = queue.enqueue('exp-ro');
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'output_not_writable');
+  assert.match(result.message, /出力先へ書き込めません/);
+  assert.equal(store.read('exp-ro').status, 'ready_for_review');
+  assert.equal(exported, false);
+});

@@ -2776,13 +2776,16 @@ async function renderWatchConfig() {
 }
 
 function setMessage(text, { tone = 'muted' } = {}) {
-  const el = document.querySelector('#action-message');
-  if (!el) {
-    return;
+  // 確認画面ではホーム側の案内が隠れるので、両方へ同じ文言を出す
+  for (const selector of ['#action-message', '#review-action-message']) {
+    const el = document.querySelector(selector);
+    if (!el) {
+      continue;
+    }
+    el.textContent = text || '';
+    el.hidden = !text;
+    el.dataset.tone = text ? tone : '';
   }
-  el.textContent = text || '';
-  el.hidden = !text;
-  el.dataset.tone = text ? tone : '';
 }
 
 function setWizardMessage(text) {

@@ -23,6 +23,49 @@ function nowIso() {
   return new Date().toISOString();
 }
 
+function isOutputWriteError(error) {
+  return error?.code === 'EACCES' || error?.code === 'EPERM' || error?.code === 'EROFS';
+}
+
+function describeOutputDirError(error) {
+  if (error?.code === 'output_dir_missing') {
+    return {
+      code: 'output_dir_missing',
+      message: '出力フォルダが未設定です',
+    };
+  }
+  if (isOutputWriteError(error)) {
+    return {
+      code: 'output_not_writable',
+      message: '出力先へ書き込めません。フォルダを選び直してください',
+    };
+  }
+  return {
+    code: 'export_failed',
+    message: error?.message || '書き出しに失敗しました',
+  };
+}
+
+function probeOutputDirWritable(outputDir) {
+  const dir = String(outputDir || '').trim();
+  if (!dir) {
+    const error = new Error('出力フォルダが未設定です');
+    error.code = 'output_dir_missing';
+    throw error;
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  const probePath = path.join(dir, `.so-highlight-write-${process.pid}-${Date.now()}`);
+  try {
+    fs.writeFileSync(probePath, 'ok');
+  } finally {
+    try {
+      fs.unlinkSync(probePath);
+    } catch {
+      // 書けない場所では削除も失敗しうる。判定は書き込み側で行う
+    }
+  }
+}
+
 class ExportQueue {
   constructor({
     jobStore,
@@ -68,6 +111,15 @@ class ExportQueue {
       };
     }
 
+    try {
+      probeOutputDirWritable(this.readAppConfig()?.export?.output_dir);
+    } catch (error) {
+      return {
+        ok: false,
+        ...describeOutputDirError(error),
+      };
+    }
+
     this.queue.push(jobId);
     this.#pump();
     return { ok: true };
@@ -79,7 +131,9 @@ class ExportQueue {
       this.active += 1;
       this.runningIds.add(jobId);
       this.#run(jobId)
-        .catch(() => {})
+        .catch((error) => {
+          this.#failExport(jobId, error);
+        })
         .finally(() => {
           this.active -= 1;
           this.runningIds.delete(jobId);
@@ -165,15 +219,16 @@ class ExportQueue {
     const outputs = [];
     let failures = 0;
     let successes = 0;
-    const { title, rootDir, highlightDir } = resolveJobExportRoot(
-      config.export.output_dir,
-      job,
-    );
-    fs.mkdirSync(highlightDir, { recursive: true });
-    job.export_title = title;
-    job.export_root_dir = rootDir;
-    job = this.jobStore.write(job);
     try {
+      const { title, rootDir, highlightDir } = resolveJobExportRoot(
+        config.export.output_dir,
+        job,
+      );
+      probeOutputDirWritable(config.export.output_dir);
+      fs.mkdirSync(highlightDir, { recursive: true });
+      job.export_title = title;
+      job.export_root_dir = rootDir;
+      job = this.jobStore.write(job);
       for (let index = 0; index < selected.length; index += 1) {
         const candidate = selected[index];
         job.progress = {
@@ -351,10 +406,36 @@ class ExportQueue {
         failures,
         encoder: job.export_runtime?.encoder || resolvedEncoder,
       });
+    } catch (error) {
+      this.#failExport(jobId, error, diag);
     } finally {
       diag?.close('log_close');
     }
   }
+
+  #failExport(jobId, error, diag = null) {
+    if (!this.jobStore.exists(jobId)) {
+      return;
+    }
+    const job = this.jobStore.read(jobId);
+    if (job.status !== 'exporting') {
+      return;
+    }
+    const described = describeOutputDirError(error);
+    job.status = 'failed';
+    job.error = described;
+    job.progress = null;
+    job.timestamps = {
+      ...(job.timestamps || {}),
+      finished_at: nowIso(),
+    };
+    this.jobStore.write(job);
+    this.emit('jobs-changed');
+    diag?.error('export_queue_failed', {
+      code: described.code,
+      message: String(described.message || '').slice(0, 800),
+    });
+  }
 }
 
-module.exports = { ExportQueue };
+module.exports = { ExportQueue, probeOutputDirWritable, describeOutputDirError };
